@@ -9,7 +9,7 @@ import {
   ShoppingList,
 } from '../entities';
 import { AiService } from '../ai/ai.service';
-import { BedrockService } from '../ai/bedrock.service';
+import { ImageAiService } from '../ai/image-ai.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
 import { ChatDto } from './dto/chat.dto';
@@ -26,7 +26,7 @@ export class MealPlansService {
     @InjectRepository(ShoppingList)
     private readonly shoppingRepo: Repository<ShoppingList>,
     private readonly aiService: AiService,
-    private readonly bedrockService: BedrockService,
+    private readonly imageAiService: ImageAiService,
   ) {}
 
   /**
@@ -205,7 +205,7 @@ export class MealPlansService {
     if (!recipe) {
       throw new NotFoundException('레시피를 찾을 수 없습니다.');
     }
-    const image = await this.bedrockService.generateDishImage(
+    const image = await this.imageAiService.generateDishImage(
       recipe.recipeData,
     );
     return { image };
