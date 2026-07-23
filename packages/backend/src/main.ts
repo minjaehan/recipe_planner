@@ -18,8 +18,11 @@ async function bootstrap() {
   );
 
   const port = Number(process.env.PORT) || 3000;
-  await app.listen(port);
-  console.log(`[backend] listening on http://localhost:${port}`);
+  const host = process.env.HOST || '127.0.0.1';
+  // Windows + Node 에서 0.0.0.0 / :: 바인딩이 간헐적으로 listen EFAULT 를 내므로
+  // 로컬은 루프백(127.0.0.1)으로 바인딩. 배포(EC2)에서는 HOST=0.0.0.0 으로 오버라이드.
+  await app.listen(port, host);
+  console.log(`[backend] listening on http://${host}:${port}`);
 }
 
 bootstrap();

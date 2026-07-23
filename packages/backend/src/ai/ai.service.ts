@@ -1,0 +1,137 @@
+import {
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { GoogleGenAI } from '@google/genai';
+import type { PlannerInput, WeeklyPlan } from '@recipe-planner/shared';
+import { WEEKLY_PLAN_SCHEMA } from './gemini.schemas';
+
+/**
+ * AI 호출 전담 서비스.
+ *
+ * 단계 1: 여기서 Gemini를 직접 호출한다.
+ * 단계 2: 이 클래스의 "시그니처는 그대로 두고" 내부만 Lambda invoke 로 교체한다.
+ * → 컨트롤러/DB 코드는 건드리지 않는다.
+ */
+@Injectable()
+export class AiService {
+  private readonly logger = new Logger(AiService.name);
+  private readonly genai: GoogleGenAI;
+  // 항상 최신 flash 모델을 가리키는 alias (특정 버전 deprecation 회피)
+  private readonly model = 'gemini-flash-latest';
+
+  constructor(config: ConfigService) {
+    const apiKey = config.get<string>('GEMINI_API_KEY');
+    if (!apiKey) {
+      this.logger.warn('GEMINI_API_KEY 가 비어 있습니다. AI 호출이 실패합니다.');
+    }
+    this.genai = new GoogleGenAI({ apiKey: apiKey ?? '' });
+  }
+
+  async generateMealPlan(input: PlannerInput): Promise<WeeklyPlan> {
+    const prompt = this.buildMealPlanPrompt(input);
+
+    let raw: string;
+    try {
+      const res = await this.genai.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: WEEKLY_PLAN_SCHEMA,
+          temperature: 1.0,
+        },
+      });
+      raw = res.text ?? '';
+    } catch (err) {
+      this.logger.error('Gemini 식단 생성 호출 실패', err as Error);
+      throw new InternalServerErrorException('AI 식단 생성에 실패했습니다.');
+    }
+
+    return this.parseWeeklyPlan(raw);
+  }
+
+  private parseWeeklyPlan(raw: string): WeeklyPlan {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      this.logger.error(`Gemini 응답 JSON 파싱 실패: ${raw.slice(0, 500)}`);
+      throw new InternalServerErrorException('AI 응답 형식이 올바르지 않습니다.');
+    }
+
+    if (!Array.isArray(parsed) || parsed.length !== 7) {
+      this.logger.error(
+        `WeeklyPlan 검증 실패: 배열 7개가 아님 (len=${
+          Array.isArray(parsed) ? parsed.length : 'not-array'
+        })`,
+      );
+      throw new InternalServerErrorException('AI 식단 결과가 불완전합니다.');
+    }
+
+    return parsed as WeeklyPlan;
+  }
+
+  private buildMealPlanPrompt(input: PlannerInput): string {
+    const {
+      preferredIngredients,
+      excludedIngredients,
+      servings,
+      difficulty,
+      preferredCuisine,
+    } = input;
+
+    const difficultyLabel = {
+      EASY: '쉬움(간단한 조리, 재료·단계 최소)',
+      MEDIUM: '보통',
+      HARD: '어려움(복잡한 조리도 허용)',
+    }[difficulty];
+
+    const hasExcluded = !!excludedIngredients && excludedIngredients.length > 0;
+    const excludedStr = hasExcluded ? excludedIngredients!.join(', ') : '';
+
+    const lines = [
+      '당신은 한국의 가정식 식단을 짜는 전문 영양사이자 요리사입니다.',
+      '아래 조건에 맞춰 월요일(MON)부터 일요일(SUN)까지 7일간의 주간 식단표를 작성하세요.',
+      '하루는 아침(breakfast)·점심(lunch)·저녁(dinner) 3끼이며, 총 21개 메뉴입니다.',
+      '',
+      '[조건]',
+      `- 선호 식재료(가능한 한 적극 활용): ${preferredIngredients.join(', ')}`,
+    ];
+
+    if (hasExcluded) {
+      lines.push(`- 제외 식재료: ${excludedStr}`);
+    }
+    lines.push(`- 인원 수: ${servings}명`);
+    lines.push(`- 요리 난이도: ${difficultyLabel}`);
+    if (preferredCuisine && preferredCuisine.length > 0) {
+      lines.push(`- 선호 음식 종류: ${preferredCuisine.join(', ')}`);
+    }
+
+    lines.push(
+      '',
+      '[작성 규칙]',
+      '- day 필드는 반드시 MON, TUE, WED, THU, FRI, SAT, SUN 순서로 정확히 7개.',
+      '- 같은 메뉴가 일주일 내에 반복되지 않도록 다양하게 구성.',
+      '- calories 는 "1인분" 기준 예상 칼로리(kcal), cookTimeMin 은 예상 조리 시간(분).',
+      '- 아침은 비교적 가볍게, 점심·저녁은 그보다 든든하게 균형을 맞출 것.',
+      '- 메뉴 이름은 한국어로 구체적으로(예: "소고기 미역국", "닭가슴살 샐러드").',
+    );
+
+    if (hasExcluded) {
+      const parts = excludedStr.split(',').map((s) => s.trim());
+      lines.push(
+        '',
+        '[제외 식재료 — 매우 중요, 반드시 준수]',
+        `- 다음 재료는 어떤 메뉴에도 주재료·부재료·양념·육수·고명 어디에도 절대 사용하지 마세요: ${excludedStr}.`,
+        `- 이 재료가 이름에 들어가거나(예: "${parts[0]}"가 제외라면 "${parts[0]}"가 들어간 모든 요리) 조리에 필수적으로 쓰이는 메뉴는 후보에서 완전히 제외하세요.`,
+        '- 예: "돼지고기"가 제외라면 제육볶음·삼겹살·돈까스·순대·햄 등 돼지고기 계열 전부 금지.',
+        '- 식단을 완성한 뒤, 21개 메뉴를 하나씩 다시 점검하여 제외 재료가 포함된 메뉴가 없는지 스스로 검증하고, 있으면 다른 메뉴로 교체한 최종본만 출력하세요.',
+      );
+    }
+
+    return lines.join('\n');
+  }
+}

@@ -1,0 +1,37 @@
+import type { PlannerInput, WeeklyPlan } from '@recipe-planner/shared';
+
+// meal_plan 행 (백엔드 응답). planData 는 생성 후 채워짐.
+export interface MealPlanResponse extends PlannerInput {
+  id: string;
+  createdAt: string;
+  planData: WeeklyPlan | null;
+}
+
+async function handle<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let msg = `요청 실패 (HTTP ${res.status})`;
+    try {
+      const body = await res.json();
+      if (Array.isArray(body.message)) msg = body.message.join('\n');
+      else if (body.message) msg = body.message;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function createMealPlan(input: PlannerInput): Promise<MealPlanResponse> {
+  return fetch('/api/meal-plans', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  }).then((r) => handle<MealPlanResponse>(r));
+}
+
+export function getLatestMealPlan(): Promise<MealPlanResponse> {
+  return fetch('/api/meal-plans/latest').then((r) =>
+    handle<MealPlanResponse>(r),
+  );
+}

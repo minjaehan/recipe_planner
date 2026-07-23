@@ -8,6 +8,7 @@ import {
   ShoppingList,
 } from './entities';
 import { HealthController } from './health/health.controller';
+import { MealPlansModule } from './meal-plans/meal-plans.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { HealthController } from './health/health.controller';
         synchronize: false, // ★ 항상 false
       }),
     }),
+    MealPlansModule,
   ],
   controllers: [HealthController],
 })

@@ -1,0 +1,161 @@
+:root {
+  --bg: #f7f7f5;
+  --card: #ffffff;
+  --line: #e3e3df;
+  --text: #23221f;
+  --muted: #77756e;
+  --accent: #2f7d5b;
+  --accent-weak: #e7f1ec;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: 'Pretendard', -apple-system, 'Segoe UI', 'Malgun Gothic',
+    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.container {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 0.25rem;
+}
+.subtitle {
+  color: var(--muted);
+  margin: 0 0 1.75rem;
+  font-size: 0.9rem;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.field.full {
+  grid-column: 1 / -1;
+}
+label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+label .req {
+  color: #c0392b;
+}
+label .opt {
+  color: var(--muted);
+  font-weight: 400;
+}
+.hint {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+input[type='text'],
+select {
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  background: #fff;
+}
+input[type='range'] {
+  width: 100%;
+}
+.servings-val {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.btn {
+  margin-top: 1.5rem;
+  padding: 0.75rem 1.4rem;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.error {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  background: #fdecea;
+  border: 1px solid #f5c6cb;
+  border-radius: 8px;
+  color: #a12622;
+  font-size: 0.85rem;
+  white-space: pre-line;
+}
+
+.plan {
+  margin-top: 2.5rem;
+}
+.plan h2 {
+  font-size: 1.2rem;
+  margin: 0 0 1rem;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+}
+.day {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.day-head {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 700;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.9rem;
+}
+.meal {
+  padding: 0.7rem 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.meal:first-of-type {
+  border-top: none;
+}
+.meal-time {
+  font-size: 0.72rem;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.meal-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0.1rem 0 0.25rem;
+}
+.meal-meta {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
