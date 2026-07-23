@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { MealPlansService } from './meal-plans.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
+import { ChatDto } from './dto/chat.dto';
 
 @Controller('meal-plans')
 export class MealPlansController {
@@ -38,5 +39,11 @@ export class MealPlansController {
   @Post(':id/shopping-list')
   getOrCreateShoppingList(@Param('id') id: string) {
     return this.mealPlansService.getOrCreateShoppingList(id);
+  }
+
+  /** ⑦ 챗봇 */
+  @Post(':id/chat')
+  chat(@Param('id') id: string, @Body() dto: ChatDto) {
+    return this.mealPlansService.chat(id, dto);
   }
 }

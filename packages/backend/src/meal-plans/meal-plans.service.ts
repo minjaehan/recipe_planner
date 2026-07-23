@@ -11,6 +11,7 @@ import {
 import { AiService } from '../ai/ai.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
+import { ChatDto } from './dto/chat.dto';
 
 @Injectable()
 export class MealPlansService {
@@ -186,6 +187,32 @@ export class MealPlansService {
       if (again) return again;
       throw err;
     }
+  }
+
+  /** ⑦ 챗봇 — 현재 식단표 + 생성된 레시피를 컨텍스트로 응답 */
+  async chat(mealPlanId: string, dto: ChatDto): Promise<{ reply: string }> {
+    const mealPlan = await this.mealPlanRepo.findOne({
+      where: { id: mealPlanId },
+    });
+    if (!mealPlan) {
+      throw new NotFoundException('식단을 찾을 수 없습니다.');
+    }
+
+    // 이 식단으로 생성된 상세 레시피들을 요약 컨텍스트로
+    const recipes = await this.recipeRepo.find({ where: { mealPlanId } });
+    const recipeSummaries = recipes.map((r) => {
+      const d = r.recipeData;
+      const ing = d.ingredients.map((i) => i.name).join(', ');
+      return `- ${d.menuName} (${d.servings}인분, ${d.cookTimeMin}분): 재료 ${ing}`;
+    });
+
+    const reply = await this.aiService.chat({
+      message: dto.message,
+      history: dto.history,
+      planData: mealPlan.planData,
+      recipeSummaries,
+    });
+    return { reply };
   }
 
   /** meal_plan 존재 + plan_data 생성 완료를 보장 */

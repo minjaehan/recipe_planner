@@ -1,4 +1,5 @@
 import type {
+  ChatMessage,
   DayOfWeek,
   MealTime,
   NutritionReport,
@@ -92,4 +93,16 @@ export function getShoppingList(
   return fetch(`/api/meal-plans/${mealPlanId}/shopping-list`, {
     method: 'POST',
   }).then((r) => handle<ShoppingResponse>(r));
+}
+
+export function sendChat(
+  mealPlanId: string,
+  message: string,
+  history: ChatMessage[],
+): Promise<{ reply: string }> {
+  return fetch(`/api/meal-plans/${mealPlanId}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, history }),
+  }).then((r) => handle<{ reply: string }>(r));
 }

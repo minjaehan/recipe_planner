@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
+  ChatMessage,
   DayOfWeek,
   Difficulty,
   MealSlot,
@@ -15,6 +16,7 @@ import {
   getNutrition,
   getRecipe,
   getShoppingList,
+  sendChat,
   type MealPlanResponse,
 } from './api';
 import './styles.css';
@@ -246,7 +248,74 @@ function WeeklyPlanView({ plan }: { plan: MealPlanResponse }) {
       {view && <RecipeModal view={view} onClose={() => setView(null)} />}
 
       <AnalysisSection planId={plan.id} />
+      <ChatPanel planId={plan.id} />
     </section>
+  );
+}
+
+// ⑦ 챗봇
+function ChatPanel({ planId }: { planId: string }) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [messages, sending]);
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || sending) return;
+
+    const history = messages;
+    setMessages([...history, { role: 'user', content: text }]);
+    setInput('');
+    setError(null);
+    setSending(true);
+    try {
+      const { reply } = await sendChat(planId, text, history);
+      setMessages((prev) => [...prev, { role: 'model', content: reply }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '알 수 없는 오류');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="chat card">
+      <h3>💬 식단 도우미</h3>
+      <p className="hint">현재 식단표와 레시피에 대해 무엇이든 물어보세요.</p>
+      <div className="chat-log" ref={listRef}>
+        {messages.length === 0 && !sending && (
+          <p className="chat-empty">
+            예: "월요일 저녁 칼로리 알려줘", "닭가슴살 요리 팁 있어?"
+          </p>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} className={`bubble ${m.role}`}>
+            {m.content}
+          </div>
+        ))}
+        {sending && <div className="bubble model typing">…</div>}
+      </div>
+      {error && <div className="error">{error}</div>}
+      <form className="chat-input" onSubmit={send}>
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="메시지를 입력하세요"
+          disabled={sending}
+        />
+        <button type="submit" className="btn" disabled={sending || !input.trim()}>
+          전송
+        </button>
+      </form>
+    </div>
   );
 }
 

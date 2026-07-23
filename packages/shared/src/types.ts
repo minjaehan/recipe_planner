@@ -75,3 +75,16 @@ export interface ShoppingItem {
 export interface ShoppingList {
   categories: { category: ShoppingCategory; items: ShoppingItem[] }[];
 }
+
+// ===== ⑦ 챗봇 =====
+export interface ChatMessage {
+  role: 'user' | 'model';
+  content: string;
+}
+export interface ChatRequest {
+  message: string;
+  history: ChatMessage[];
+}
+export interface ChatResponse {
+  reply: string;
+}

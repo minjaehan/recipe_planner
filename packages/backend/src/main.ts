@@ -19,10 +19,35 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
-  // Windows + Node 에서 0.0.0.0 / :: 바인딩이 간헐적으로 listen EFAULT 를 내므로
   // 로컬은 루프백(127.0.0.1)으로 바인딩. 배포(EC2)에서는 HOST=0.0.0.0 으로 오버라이드.
-  await app.listen(port, host);
+  await listenWithRetry(app, port, host);
   console.log(`[backend] listening on http://${host}:${port}`);
+}
+
+/**
+ * 이 Windows + Node 환경은 listen 이 간헐적으로 EFAULT(errno -4074)를 내는
+ * libuv 버그가 있어, EFAULT 일 때만 짧게 재시도한다. (다른 에러는 즉시 throw)
+ */
+async function listenWithRetry(
+  app: Awaited<ReturnType<typeof NestFactory.create>>,
+  port: number,
+  host: string,
+  attempts = 5,
+): Promise<void> {
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      await app.listen(port, host);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EFAULT' && i < attempts) {
+        console.warn(`[backend] listen EFAULT (시도 ${i}/${attempts}) → 재시도`);
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 bootstrap();

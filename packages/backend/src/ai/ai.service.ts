@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI } from '@google/genai';
 import type {
+  ChatMessage,
   Difficulty,
   NutritionReport,
   PlannerInput,
@@ -33,6 +34,14 @@ export interface ShoppingGenParams {
   planData: WeeklyPlan;
   servings: number;
   excludedIngredients?: string[];
+}
+
+/** 챗봇 호출에 필요한 컨텍스트 */
+export interface ChatGenParams {
+  message: string;
+  history: ChatMessage[];
+  planData: WeeklyPlan | null;
+  recipeSummaries: string[]; // 생성된 상세 레시피 요약들
 }
 
 /**
@@ -237,6 +246,50 @@ export class AiService {
       throw new InternalServerErrorException('AI 장보기 결과가 불완전합니다.');
     }
     return parsed;
+  }
+
+  async chat(params: ChatGenParams): Promise<string> {
+    const { message, history, planData, recipeSummaries } = params;
+
+    const contextLines = [
+      '당신은 사용자의 주간 식단과 레시피를 잘 아는 친절한 요리·영양 도우미입니다.',
+      '아래 컨텍스트를 바탕으로 사용자의 질문에 한국어로 간결하고 실용적으로 답하세요.',
+      '컨텍스트에 없는 내용은 일반 요리 상식으로 답하되, 모르면 모른다고 하세요.',
+      '',
+      '[현재 주간 식단표]',
+      planData ? this.weeklyPlanToText(planData) : '아직 생성된 식단이 없습니다.',
+    ];
+    if (recipeSummaries.length > 0) {
+      contextLines.push('', '[생성된 상세 레시피]', ...recipeSummaries);
+    }
+
+    // 대화 기록(history) + 이번 메시지를 멀티턴 contents 로 구성
+    const contents = [
+      ...history.map((m) => ({
+        role: m.role,
+        parts: [{ text: m.content }],
+      })),
+      { role: 'user' as const, parts: [{ text: message }] },
+    ];
+
+    try {
+      const res = await this.genai.models.generateContent({
+        model: this.model,
+        contents,
+        config: {
+          systemInstruction: contextLines.join('\n'),
+          temperature: 0.7,
+        },
+      });
+      const reply = res.text ?? '';
+      if (!reply.trim()) {
+        throw new InternalServerErrorException('AI 응답이 비어 있습니다.');
+      }
+      return reply;
+    } catch (err) {
+      this.logger.error('Gemini 챗봇 호출 실패', err as Error);
+      throw new InternalServerErrorException('AI 챗봇 응답에 실패했습니다.');
+    }
   }
 
   /** 공통 Gemini JSON 호출 (프롬프트 + 스키마 → raw text) */

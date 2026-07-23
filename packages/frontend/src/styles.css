@@ -407,3 +407,65 @@ input[type='range'] {
 .shop-cat .amount {
   color: var(--muted);
 }
+
+/* ===== 챗봇 ===== */
+.chat {
+  margin-top: 2rem;
+}
+.chat h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.15rem;
+}
+.chat-log {
+  margin-top: 0.75rem;
+  max-height: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.chat-empty {
+  color: var(--muted);
+  font-size: 0.83rem;
+  margin: 0.5rem 0;
+  text-align: center;
+}
+.bubble {
+  max-width: 78%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.bubble.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #fff;
+  border-bottom-right-radius: 3px;
+}
+.bubble.model {
+  align-self: flex-start;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 3px;
+}
+.bubble.typing {
+  color: var(--muted);
+  letter-spacing: 0.15em;
+}
+.chat-input {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.chat-input input {
+  flex: 1;
+}
+.chat-input .btn {
+  margin-top: 0;
+}
