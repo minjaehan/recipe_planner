@@ -27,4 +27,16 @@ export class MealPlansController {
   ) {
     return this.mealPlansService.getOrCreateRecipe(id, dto);
   }
+
+  /** ⑤ 영양 분석 (1:1, 있으면 반환 없으면 생성) */
+  @Post(':id/nutrition')
+  getOrCreateNutrition(@Param('id') id: string) {
+    return this.mealPlansService.getOrCreateNutrition(id);
+  }
+
+  /** ⑥ 장보기 리스트 (1:1, 있으면 반환 없으면 생성) */
+  @Post(':id/shopping-list')
+  getOrCreateShoppingList(@Param('id') id: string) {
+    return this.mealPlansService.getOrCreateShoppingList(id);
+  }
 }

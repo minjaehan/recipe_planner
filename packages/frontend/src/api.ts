@@ -1,8 +1,10 @@
 import type {
   DayOfWeek,
   MealTime,
+  NutritionReport,
   PlannerInput,
   RecipeDetail,
+  ShoppingList,
   WeeklyPlan,
 } from '@recipe-planner/shared';
 
@@ -62,4 +64,32 @@ export function getRecipe(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ day, mealTime }),
   }).then((r) => handle<RecipeResponse>(r));
+}
+
+export interface NutritionResponse {
+  id: string;
+  mealPlanId: string;
+  reportData: NutritionReport;
+  createdAt: string;
+}
+
+export function getNutrition(mealPlanId: string): Promise<NutritionResponse> {
+  return fetch(`/api/meal-plans/${mealPlanId}/nutrition`, {
+    method: 'POST',
+  }).then((r) => handle<NutritionResponse>(r));
+}
+
+export interface ShoppingResponse {
+  id: string;
+  mealPlanId: string;
+  listData: ShoppingList;
+  createdAt: string;
+}
+
+export function getShoppingList(
+  mealPlanId: string,
+): Promise<ShoppingResponse> {
+  return fetch(`/api/meal-plans/${mealPlanId}/shopping-list`, {
+    method: 'POST',
+  }).then((r) => handle<ShoppingResponse>(r));
 }

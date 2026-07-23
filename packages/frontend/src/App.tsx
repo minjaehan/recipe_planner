@@ -4,12 +4,17 @@ import type {
   Difficulty,
   MealSlot,
   MealTime,
+  NutritionReport,
   PlannerInput,
   RecipeDetail,
+  ShoppingCategory,
+  ShoppingList,
 } from '@recipe-planner/shared';
 import {
   createMealPlan,
+  getNutrition,
   getRecipe,
+  getShoppingList,
   type MealPlanResponse,
 } from './api';
 import './styles.css';
@@ -18,6 +23,15 @@ const MEAL_TIME_LABEL: Record<MealTime, string> = {
   BREAKFAST: '아침',
   LUNCH: '점심',
   DINNER: '저녁',
+};
+
+const CATEGORY_LABEL: Record<ShoppingCategory, string> = {
+  MEAT: '육류',
+  VEGETABLE: '채소',
+  DAIRY: '유제품',
+  GRAIN: '곡물',
+  SEASONING: '양념',
+  ETC: '기타',
 };
 
 const DAY_LABEL: Record<DayOfWeek, string> = {
@@ -230,7 +244,158 @@ function WeeklyPlanView({ plan }: { plan: MealPlanResponse }) {
       </div>
 
       {view && <RecipeModal view={view} onClose={() => setView(null)} />}
+
+      <AnalysisSection planId={plan.id} />
     </section>
+  );
+}
+
+// ⑤ 영양 분석 · ⑥ 장보기 리스트
+function AnalysisSection({ planId }: { planId: string }) {
+  const [nutrition, setNutrition] = useState<NutritionReport | null>(null);
+  const [shopping, setShopping] = useState<ShoppingList | null>(null);
+  const [busy, setBusy] = useState<'nutrition' | 'shopping' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadNutrition() {
+    setBusy('nutrition');
+    setError(null);
+    try {
+      const res = await getNutrition(planId);
+      setNutrition(res.reportData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '알 수 없는 오류');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadShopping() {
+    setBusy('shopping');
+    setError(null);
+    try {
+      const res = await getShoppingList(planId);
+      setShopping(res.listData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '알 수 없는 오류');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="analysis">
+      <div className="analysis-actions">
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={loadNutrition}
+          disabled={busy !== null}
+        >
+          {busy === 'nutrition' ? '분석 중…' : '📊 영양 분석 보기'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={loadShopping}
+          disabled={busy !== null}
+        >
+          {busy === 'shopping' ? '작성 중…' : '🛒 장보기 리스트'}
+        </button>
+      </div>
+
+      {error && <div className="error">{error}</div>}
+      {nutrition && <NutritionView report={nutrition} />}
+      {shopping && <ShoppingView list={shopping} />}
+    </div>
+  );
+}
+
+function NutritionView({ report }: { report: NutritionReport }) {
+  const { macroRatio } = report;
+  return (
+    <div className="card report">
+      <h3>영양 분석 보고서</h3>
+      <p className="report-cal">
+        일평균 <strong>{report.avgDailyCalories}</strong> kcal
+      </p>
+
+      <div className="macro">
+        <MacroBar label="탄수화물" pct={macroRatio.carbsPct} />
+        <MacroBar label="단백질" pct={macroRatio.proteinPct} />
+        <MacroBar label="지방" pct={macroRatio.fatPct} />
+      </div>
+
+      <h4>주요 영양소 충족도</h4>
+      <div className="micros">
+        {report.micronutrients.map((m, i) => (
+          <div className="micro" key={i}>
+            <span>{m.name}</span>
+            <span className="micro-pct">{m.adequacyPct}%</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="report-cols">
+        <div>
+          <h4>강점</h4>
+          <ul>
+            {report.strengths.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h4>개선점</h4>
+          <ul>
+            {report.improvements.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <h4>종합 조언</h4>
+      <p className="advice">{report.advice}</p>
+    </div>
+  );
+}
+
+function MacroBar({ label, pct }: { label: string; pct: number }) {
+  return (
+    <div className="macro-row">
+      <span className="macro-label">{label}</span>
+      <div className="macro-track">
+        <div className="macro-fill" style={{ width: `${pct}%` }} />
+      </div>
+      <span className="macro-pct">{pct}%</span>
+    </div>
+  );
+}
+
+function ShoppingView({ list }: { list: ShoppingList }) {
+  return (
+    <div className="card shopping">
+      <h3>장보기 리스트</h3>
+      <div className="shop-grid">
+        {list.categories.map((cat) => (
+          <div className="shop-cat" key={cat.category}>
+            <h4>{CATEGORY_LABEL[cat.category] ?? cat.category}</h4>
+            <ul>
+              {cat.items.map((it, i) => (
+                <li key={i}>
+                  <span>{it.name}</span>
+                  <span className="amount">
+                    {it.totalAmount}
+                    {it.unit}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 

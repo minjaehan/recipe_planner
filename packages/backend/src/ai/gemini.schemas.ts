@@ -85,3 +85,108 @@ export const RECIPE_DETAIL_SCHEMA = {
     'cookTimeMin',
   ],
 };
+
+// shared/types.ts 의 NutritionReport 과 1:1 대응.
+export const NUTRITION_REPORT_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    avgDailyCalories: {
+      type: Type.INTEGER,
+      description: '1인 기준 일평균 섭취 칼로리(kcal)',
+    },
+    macroRatio: {
+      type: Type.OBJECT,
+      description: '탄수화물·단백질·지방 비율(합계 100)',
+      properties: {
+        carbsPct: { type: Type.INTEGER },
+        proteinPct: { type: Type.INTEGER },
+        fatPct: { type: Type.INTEGER },
+      },
+      required: ['carbsPct', 'proteinPct', 'fatPct'],
+      propertyOrdering: ['carbsPct', 'proteinPct', 'fatPct'],
+    },
+    micronutrients: {
+      type: Type.ARRAY,
+      description: '주요 비타민·미네랄 충족도 (4~8개)',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: { type: Type.STRING, description: '예: 비타민 C, 칼슘' },
+          adequacyPct: {
+            type: Type.INTEGER,
+            description: '권장량 대비 충족도(%)',
+          },
+        },
+        required: ['name', 'adequacyPct'],
+        propertyOrdering: ['name', 'adequacyPct'],
+      },
+    },
+    strengths: {
+      type: Type.ARRAY,
+      description: '식단의 강점 (2~4개)',
+      items: { type: Type.STRING },
+    },
+    improvements: {
+      type: Type.ARRAY,
+      description: '개선점 (2~4개)',
+      items: { type: Type.STRING },
+    },
+    advice: { type: Type.STRING, description: '종합 건강 조언 (2~3문장)' },
+  },
+  required: [
+    'avgDailyCalories',
+    'macroRatio',
+    'micronutrients',
+    'strengths',
+    'improvements',
+    'advice',
+  ],
+  propertyOrdering: [
+    'avgDailyCalories',
+    'macroRatio',
+    'micronutrients',
+    'strengths',
+    'improvements',
+    'advice',
+  ],
+};
+
+// shared/types.ts 의 ShoppingList 과 1:1 대응.
+export const SHOPPING_LIST_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    categories: {
+      type: Type.ARRAY,
+      description: '카테고리별 장보기 항목',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          category: {
+            type: Type.STRING,
+            enum: ['MEAT', 'VEGETABLE', 'DAIRY', 'GRAIN', 'SEASONING', 'ETC'],
+          },
+          items: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                totalAmount: {
+                  type: Type.NUMBER,
+                  description: '일주일치 합산 수량',
+                },
+                unit: { type: Type.STRING },
+              },
+              required: ['name', 'totalAmount', 'unit'],
+              propertyOrdering: ['name', 'totalAmount', 'unit'],
+            },
+          },
+        },
+        required: ['category', 'items'],
+        propertyOrdering: ['category', 'items'],
+      },
+    },
+  },
+  required: ['categories'],
+  propertyOrdering: ['categories'],
+};

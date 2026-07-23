@@ -2,7 +2,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { DayOfWeek, MealSlot, MealTime } from '@recipe-planner/shared';
-import { MealPlan, Recipe } from '../entities';
+import {
+  MealPlan,
+  NutritionReport,
+  Recipe,
+  ShoppingList,
+} from '../entities';
 import { AiService } from '../ai/ai.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
@@ -14,6 +19,10 @@ export class MealPlansService {
     private readonly mealPlanRepo: Repository<MealPlan>,
     @InjectRepository(Recipe)
     private readonly recipeRepo: Repository<Recipe>,
+    @InjectRepository(NutritionReport)
+    private readonly nutritionRepo: Repository<NutritionReport>,
+    @InjectRepository(ShoppingList)
+    private readonly shoppingRepo: Repository<ShoppingList>,
     private readonly aiService: AiService,
   ) {}
 
@@ -133,5 +142,63 @@ export class MealPlansService {
     ] as 'breakfast' | 'lunch' | 'dinner';
     const slot: MealSlot = dayPlan[slotKey];
     return slot.name;
+  }
+
+  /** ⑤ 영양 분석 (1:1, 있으면 반환 없으면 생성·저장) */
+  async getOrCreateNutrition(mealPlanId: string): Promise<NutritionReport> {
+    const mealPlan = await this.requirePlanWithData(mealPlanId);
+
+    const existing = await this.nutritionRepo.findOne({
+      where: { mealPlanId },
+    });
+    if (existing) return existing;
+
+    const reportData = await this.aiService.generateNutritionReport(
+      mealPlan.planData!,
+    );
+    try {
+      const report = this.nutritionRepo.create({ mealPlanId, reportData });
+      return await this.nutritionRepo.save(report);
+    } catch (err) {
+      const again = await this.nutritionRepo.findOne({ where: { mealPlanId } });
+      if (again) return again;
+      throw err;
+    }
+  }
+
+  /** ⑥ 장보기 리스트 (1:1, 있으면 반환 없으면 생성·저장) */
+  async getOrCreateShoppingList(mealPlanId: string): Promise<ShoppingList> {
+    const mealPlan = await this.requirePlanWithData(mealPlanId);
+
+    const existing = await this.shoppingRepo.findOne({ where: { mealPlanId } });
+    if (existing) return existing;
+
+    const listData = await this.aiService.generateShoppingList({
+      planData: mealPlan.planData!,
+      servings: mealPlan.servings,
+      excludedIngredients: mealPlan.excludedIngredients ?? undefined,
+    });
+    try {
+      const list = this.shoppingRepo.create({ mealPlanId, listData });
+      return await this.shoppingRepo.save(list);
+    } catch (err) {
+      const again = await this.shoppingRepo.findOne({ where: { mealPlanId } });
+      if (again) return again;
+      throw err;
+    }
+  }
+
+  /** meal_plan 존재 + plan_data 생성 완료를 보장 */
+  private async requirePlanWithData(mealPlanId: string): Promise<MealPlan> {
+    const mealPlan = await this.mealPlanRepo.findOne({
+      where: { id: mealPlanId },
+    });
+    if (!mealPlan) {
+      throw new NotFoundException('식단을 찾을 수 없습니다.');
+    }
+    if (!mealPlan.planData) {
+      throw new NotFoundException('아직 주간 식단이 생성되지 않았습니다.');
+    }
+    return mealPlan;
   }
 }

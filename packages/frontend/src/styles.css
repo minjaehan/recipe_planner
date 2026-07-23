@@ -272,3 +272,138 @@ input[type='range'] {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* ===== 분석 / 장보기 ===== */
+.analysis {
+  margin-top: 2rem;
+}
+.analysis-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.btn-outline {
+  margin-top: 0;
+  background: #fff;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.btn-outline:hover:not(:disabled) {
+  background: var(--accent-weak);
+}
+
+.report,
+.shopping {
+  margin-top: 1.25rem;
+}
+.report h3,
+.shopping h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+.report h4,
+.shopping h4 {
+  margin: 1.2rem 0 0.5rem;
+  font-size: 0.9rem;
+  color: var(--accent);
+}
+.report-cal {
+  margin: 0 0 1rem;
+  font-size: 0.95rem;
+}
+.report-cal strong {
+  font-size: 1.35rem;
+  color: var(--accent);
+}
+
+.macro-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+.macro-label {
+  width: 4.5rem;
+  font-size: 0.82rem;
+}
+.macro-track {
+  flex: 1;
+  height: 12px;
+  background: var(--bg);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.macro-fill {
+  height: 100%;
+  background: var(--accent);
+}
+.macro-pct {
+  width: 2.5rem;
+  text-align: right;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.micros {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.5rem;
+}
+.micro {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.45rem 0.7rem;
+  background: var(--bg);
+  border-radius: 8px;
+  font-size: 0.83rem;
+}
+.micro-pct {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.report-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+.report-cols ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+.report-cols li {
+  margin-bottom: 0.35rem;
+}
+.advice {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  background: var(--accent-weak);
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  margin: 0.5rem 0 0;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+}
+.shop-cat h4 {
+  margin: 0 0 0.4rem;
+}
+.shop-cat ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.shop-cat li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 0.85rem;
+}
+.shop-cat .amount {
+  color: var(--muted);
+}

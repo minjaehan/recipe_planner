@@ -7,17 +7,31 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI } from '@google/genai';
 import type {
   Difficulty,
+  NutritionReport,
   PlannerInput,
   RecipeDetail,
+  ShoppingList,
   WeeklyPlan,
 } from '@recipe-planner/shared';
-import { RECIPE_DETAIL_SCHEMA, WEEKLY_PLAN_SCHEMA } from './gemini.schemas';
+import {
+  NUTRITION_REPORT_SCHEMA,
+  RECIPE_DETAIL_SCHEMA,
+  SHOPPING_LIST_SCHEMA,
+  WEEKLY_PLAN_SCHEMA,
+} from './gemini.schemas';
 
 /** 상세 레시피 생성에 필요한 컨텍스트 */
 export interface RecipeGenParams {
   menuName: string;
   servings: number;
   difficulty: Difficulty;
+  excludedIngredients?: string[];
+}
+
+/** 장보기 리스트 생성에 필요한 컨텍스트 */
+export interface ShoppingGenParams {
+  planData: WeeklyPlan;
+  servings: number;
   excludedIngredients?: string[];
 }
 
@@ -146,6 +160,128 @@ export class AiService {
     );
 
     return lines.join('\n');
+  }
+
+  async generateNutritionReport(
+    planData: WeeklyPlan,
+  ): Promise<NutritionReport> {
+    const prompt = [
+      '당신은 전문 영양사입니다. 아래 일주일치 식단(1인 기준)을 분석하여 영양 보고서를 작성하세요.',
+      '',
+      this.weeklyPlanToText(planData),
+      '',
+      '[작성 규칙]',
+      '- avgDailyCalories: 1인 기준 일평균 섭취 칼로리.',
+      '- macroRatio: 탄수화물·단백질·지방 비율(%)이며 세 값의 합이 100이 되도록.',
+      '- micronutrients: 주요 비타민·미네랄 4~8개의 권장량 대비 충족도(%).',
+      '- strengths/improvements: 각 2~4개, 구체적으로.',
+      '- advice: 2~3문장의 종합 건강 조언.',
+      '- 모든 텍스트는 한국어로.',
+    ].join('\n');
+
+    const raw = await this.callJson(
+      prompt,
+      NUTRITION_REPORT_SCHEMA,
+      0.5,
+      '영양 분석',
+    );
+    let parsed: NutritionReport;
+    try {
+      parsed = JSON.parse(raw) as NutritionReport;
+    } catch {
+      this.logger.error(`영양 분석 JSON 파싱 실패: ${raw.slice(0, 500)}`);
+      throw new InternalServerErrorException('AI 응답 형식이 올바르지 않습니다.');
+    }
+    if (!parsed?.macroRatio || !Array.isArray(parsed.micronutrients)) {
+      throw new InternalServerErrorException('AI 영양 분석 결과가 불완전합니다.');
+    }
+    return parsed;
+  }
+
+  async generateShoppingList(
+    params: ShoppingGenParams,
+  ): Promise<ShoppingList> {
+    const { planData, servings, excludedIngredients } = params;
+    const lines = [
+      `당신은 요리 재료 구매를 돕는 전문가입니다. 아래 일주일치 식단(${servings}인분)을 만드는 데`,
+      '필요한 재료를 모두 계산하여 장보기 리스트를 작성하세요.',
+      '',
+      this.weeklyPlanToText(planData),
+      '',
+      '[작성 규칙]',
+      `- 모든 수량은 ${servings}인분, 일주일치 총량으로 합산(totalAmount)하세요.`,
+      '- 같은 재료는 하나로 합치고, category(MEAT/VEGETABLE/DAIRY/GRAIN/SEASONING/ETC)로 분류.',
+      '- 각 카테고리는 항목이 있을 때만 포함.',
+      '- 재료명·단위는 한국어로.',
+    ];
+    if (excludedIngredients && excludedIngredients.length > 0) {
+      lines.push(
+        `- 다음 제외 식재료는 리스트에 절대 포함하지 마세요: ${excludedIngredients.join(', ')}.`,
+      );
+    }
+
+    const raw = await this.callJson(
+      lines.join('\n'),
+      SHOPPING_LIST_SCHEMA,
+      0.4,
+      '장보기 리스트',
+    );
+    let parsed: ShoppingList;
+    try {
+      parsed = JSON.parse(raw) as ShoppingList;
+    } catch {
+      this.logger.error(`장보기 JSON 파싱 실패: ${raw.slice(0, 500)}`);
+      throw new InternalServerErrorException('AI 응답 형식이 올바르지 않습니다.');
+    }
+    if (!parsed?.categories || !Array.isArray(parsed.categories)) {
+      throw new InternalServerErrorException('AI 장보기 결과가 불완전합니다.');
+    }
+    return parsed;
+  }
+
+  /** 공통 Gemini JSON 호출 (프롬프트 + 스키마 → raw text) */
+  private async callJson(
+    prompt: string,
+    responseSchema: object,
+    temperature: number,
+    label: string,
+  ): Promise<string> {
+    try {
+      const res = await this.genai.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema,
+          temperature,
+        },
+      });
+      return res.text ?? '';
+    } catch (err) {
+      this.logger.error(`Gemini ${label} 호출 실패`, err as Error);
+      throw new InternalServerErrorException(`AI ${label} 생성에 실패했습니다.`);
+    }
+  }
+
+  /** WeeklyPlan 을 프롬프트용 텍스트로 요약 */
+  private weeklyPlanToText(planData: WeeklyPlan): string {
+    const dayLabel: Record<string, string> = {
+      MON: '월',
+      TUE: '화',
+      WED: '수',
+      THU: '목',
+      FRI: '금',
+      SAT: '토',
+      SUN: '일',
+    };
+    return planData
+      .map(
+        (d) =>
+          `${dayLabel[d.day] ?? d.day}: 아침=${d.breakfast.name}(${d.breakfast.calories}kcal), ` +
+          `점심=${d.lunch.name}(${d.lunch.calories}kcal), ` +
+          `저녁=${d.dinner.name}(${d.dinner.calories}kcal)`,
+      )
+      .join('\n');
   }
 
   private parseWeeklyPlan(raw: string): WeeklyPlan {
