@@ -13,6 +13,7 @@ import type {
 } from '@recipe-planner/shared';
 import {
   createMealPlan,
+  generateRecipeImage,
   getNutrition,
   getRecipe,
   getShoppingList,
@@ -191,13 +192,21 @@ interface RecipeView {
   loading: boolean;
   error: string | null;
   detail: RecipeDetail | null;
+  recipeId: string | null;
 }
 
 function WeeklyPlanView({ plan }: { plan: MealPlanResponse }) {
   const [view, setView] = useState<RecipeView | null>(null);
 
   async function openRecipe(day: DayOfWeek, mealTime: MealTime) {
-    setView({ day, mealTime, loading: true, error: null, detail: null });
+    setView({
+      day,
+      mealTime,
+      loading: true,
+      error: null,
+      detail: null,
+      recipeId: null,
+    });
     try {
       const res = await getRecipe(plan.id, day, mealTime);
       setView({
@@ -206,6 +215,7 @@ function WeeklyPlanView({ plan }: { plan: MealPlanResponse }) {
         loading: false,
         error: null,
         detail: res.recipeData,
+        recipeId: res.id,
       });
     } catch (err) {
       setView({
@@ -214,6 +224,7 @@ function WeeklyPlanView({ plan }: { plan: MealPlanResponse }) {
         loading: false,
         error: err instanceof Error ? err.message : '알 수 없는 오류',
         detail: null,
+        recipeId: null,
       });
     }
   }
@@ -245,7 +256,13 @@ function WeeklyPlanView({ plan }: { plan: MealPlanResponse }) {
         ))}
       </div>
 
-      {view && <RecipeModal view={view} onClose={() => setView(null)} />}
+      {view && (
+        <RecipeModal
+          view={view}
+          planId={plan.id}
+          onClose={() => setView(null)}
+        />
+      )}
 
       <AnalysisSection planId={plan.id} />
       <ChatPanel planId={plan.id} />
@@ -468,6 +485,62 @@ function ShoppingView({ list }: { list: ShoppingList }) {
   );
 }
 
+// ④ 요리 이미지 (Bedrock, 매번 재생성)
+function DishImage({
+  planId,
+  recipeId,
+}: {
+  planId: string;
+  recipeId: string;
+}) {
+  const [image, setImage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function generate() {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await generateRecipeImage(planId, recipeId);
+      setImage(res.image);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '알 수 없는 오류');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (image) {
+    return (
+      <div className="dish-image">
+        <img src={image} alt="완성 요리 이미지" />
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={generate}
+          disabled={loading}
+        >
+          {loading ? '생성 중…' : '다시 생성'}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="dish-image">
+      <button
+        type="button"
+        className="btn btn-outline btn-sm"
+        onClick={generate}
+        disabled={loading}
+      >
+        {loading ? '이미지 생성 중… (10~20초)' : '🖼️ 완성 요리 이미지 생성'}
+      </button>
+      {error && <p className="dish-error">{error}</p>}
+    </div>
+  );
+}
+
 function Meal({
   time,
   slot,
@@ -490,12 +563,14 @@ function Meal({
 
 function RecipeModal({
   view,
+  planId,
   onClose,
 }: {
   view: RecipeView;
+  planId: string;
   onClose: () => void;
 }) {
-  const { day, mealTime, loading, error, detail } = view;
+  const { day, mealTime, loading, error, detail, recipeId } = view;
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -519,6 +594,8 @@ function RecipeModal({
             <p className="recipe-meta">
               {detail.servings}인분 · 약 {detail.cookTimeMin}분
             </p>
+
+            {recipeId && <DishImage planId={planId} recipeId={recipeId} />}
 
             <h4>재료</h4>
             <ul className="ingredients">

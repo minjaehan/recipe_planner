@@ -29,6 +29,15 @@ export class MealPlansController {
     return this.mealPlansService.getOrCreateRecipe(id, dto);
   }
 
+  /** ④ 요리 이미지 (저장 안 함, 매번 재생성) */
+  @Post(':id/recipes/:recipeId/image')
+  generateRecipeImage(
+    @Param('id') id: string,
+    @Param('recipeId') recipeId: string,
+  ) {
+    return this.mealPlansService.generateRecipeImage(id, recipeId);
+  }
+
   /** ⑤ 영양 분석 (1:1, 있으면 반환 없으면 생성) */
   @Post(':id/nutrition')
   getOrCreateNutrition(@Param('id') id: string) {

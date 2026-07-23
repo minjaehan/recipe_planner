@@ -9,6 +9,7 @@ import {
   ShoppingList,
 } from '../entities';
 import { AiService } from '../ai/ai.service';
+import { BedrockService } from '../ai/bedrock.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
 import { ChatDto } from './dto/chat.dto';
@@ -25,6 +26,7 @@ export class MealPlansService {
     @InjectRepository(ShoppingList)
     private readonly shoppingRepo: Repository<ShoppingList>,
     private readonly aiService: AiService,
+    private readonly bedrockService: BedrockService,
   ) {}
 
   /**
@@ -187,6 +189,26 @@ export class MealPlansService {
       if (again) return again;
       throw err;
     }
+  }
+
+  /**
+   * ④ 요리 이미지 — 상세 레시피 기반으로 Bedrock 이미지 생성.
+   * 저장하지 않고 매번 재생성, base64 data URL 반환.
+   */
+  async generateRecipeImage(
+    mealPlanId: string,
+    recipeId: string,
+  ): Promise<{ image: string }> {
+    const recipe = await this.recipeRepo.findOne({
+      where: { id: recipeId, mealPlanId },
+    });
+    if (!recipe) {
+      throw new NotFoundException('레시피를 찾을 수 없습니다.');
+    }
+    const image = await this.bedrockService.generateDishImage(
+      recipe.recipeData,
+    );
+    return { image };
   }
 
   /** ⑦ 챗봇 — 현재 식단표 + 생성된 레시피를 컨텍스트로 응답 */

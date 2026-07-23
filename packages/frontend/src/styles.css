@@ -469,3 +469,24 @@ input[type='range'] {
 .chat-input .btn {
   margin-top: 0;
 }
+
+/* ===== 요리 이미지 ===== */
+.dish-image {
+  margin: 0.75rem 0 0.5rem;
+}
+.dish-image img {
+  width: 100%;
+  border-radius: 10px;
+  display: block;
+  margin-bottom: 0.5rem;
+}
+.btn-sm {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.85rem;
+}
+.dish-error {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: #a12622;
+  white-space: pre-line;
+}

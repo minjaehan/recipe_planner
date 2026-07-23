@@ -67,6 +67,15 @@ export function getRecipe(
   }).then((r) => handle<RecipeResponse>(r));
 }
 
+export function generateRecipeImage(
+  mealPlanId: string,
+  recipeId: string,
+): Promise<{ image: string }> {
+  return fetch(`/api/meal-plans/${mealPlanId}/recipes/${recipeId}/image`, {
+    method: 'POST',
+  }).then((r) => handle<{ image: string }>(r));
+}
+
 export interface NutritionResponse {
   id: string;
   mealPlanId: string;
