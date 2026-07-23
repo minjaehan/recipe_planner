@@ -1,0 +1,14 @@
+services:
+  mysql:
+    image: mysql:8.0
+    ports:
+      # 호스트 3307 → 컨테이너 3306 (호스트에 로컬 MySQL이 3306 사용 중이라 충돌 회피)
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: localdev
+      MYSQL_DATABASE: recipe_planner
+    volumes:
+      - mysql_data:/var/lib/mysql
+volumes:
+  mysql_data:
+

@@ -1,0 +1,6 @@
+{
+  "name": "@recipe-planner/lambdas",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI 호출 전담 Lambda 함수들 (단계 2에서 채움)"
+}
