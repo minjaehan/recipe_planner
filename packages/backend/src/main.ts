@@ -9,6 +9,9 @@ async function bootstrap() {
   // 프론트(S3/Vite dev)에서의 호출 허용
   app.enableCors();
 
+  // 모든 라우트에 /api 프리픽스 → 프론트는 dev·prod 모두 `${BASE}/api/...` 로 통일 호출
+  app.setGlobalPrefix('api');
+
   // DTO 검증 전역 적용 (단계 1에서 입력 검증에 사용)
   app.useGlobalPipes(
     new ValidationPipe({

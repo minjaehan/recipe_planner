@@ -16,6 +16,14 @@ export interface MealPlanResponse extends PlannerInput {
   planData: WeeklyPlan | null;
 }
 
+// dev: '' → 상대경로 /api → Vite 프록시가 로컬 백엔드로.
+// prod(S3): 빌드 시 VITE_API_BASE_URL=http://<EC2-주소> 를 주입 → 절대경로로 EC2 호출.
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
+
+function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let msg = `요청 실패 (HTTP ${res.status})`;
@@ -32,7 +40,7 @@ async function handle<T>(res: Response): Promise<T> {
 }
 
 export function createMealPlan(input: PlannerInput): Promise<MealPlanResponse> {
-  return fetch('/api/meal-plans', {
+  return fetch(apiUrl('/api/meal-plans'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -40,7 +48,7 @@ export function createMealPlan(input: PlannerInput): Promise<MealPlanResponse> {
 }
 
 export function getLatestMealPlan(): Promise<MealPlanResponse> {
-  return fetch('/api/meal-plans/latest').then((r) =>
+  return fetch(apiUrl('/api/meal-plans/latest')).then((r) =>
     handle<MealPlanResponse>(r),
   );
 }
@@ -60,7 +68,7 @@ export function getRecipe(
   day: DayOfWeek,
   mealTime: MealTime,
 ): Promise<RecipeResponse> {
-  return fetch(`/api/meal-plans/${mealPlanId}/recipes`, {
+  return fetch(apiUrl(`/api/meal-plans/${mealPlanId}/recipes`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ day, mealTime }),
@@ -71,7 +79,7 @@ export function generateRecipeImage(
   mealPlanId: string,
   recipeId: string,
 ): Promise<{ image: string }> {
-  return fetch(`/api/meal-plans/${mealPlanId}/recipes/${recipeId}/image`, {
+  return fetch(apiUrl(`/api/meal-plans/${mealPlanId}/recipes/${recipeId}/image`), {
     method: 'POST',
   }).then((r) => handle<{ image: string }>(r));
 }
@@ -84,7 +92,7 @@ export interface NutritionResponse {
 }
 
 export function getNutrition(mealPlanId: string): Promise<NutritionResponse> {
-  return fetch(`/api/meal-plans/${mealPlanId}/nutrition`, {
+  return fetch(apiUrl(`/api/meal-plans/${mealPlanId}/nutrition`), {
     method: 'POST',
   }).then((r) => handle<NutritionResponse>(r));
 }
@@ -99,7 +107,7 @@ export interface ShoppingResponse {
 export function getShoppingList(
   mealPlanId: string,
 ): Promise<ShoppingResponse> {
-  return fetch(`/api/meal-plans/${mealPlanId}/shopping-list`, {
+  return fetch(apiUrl(`/api/meal-plans/${mealPlanId}/shopping-list`), {
     method: 'POST',
   }).then((r) => handle<ShoppingResponse>(r));
 }
@@ -109,7 +117,7 @@ export function sendChat(
   message: string,
   history: ChatMessage[],
 ): Promise<{ reply: string }> {
-  return fetch(`/api/meal-plans/${mealPlanId}/chat`, {
+  return fetch(apiUrl(`/api/meal-plans/${mealPlanId}/chat`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, history }),

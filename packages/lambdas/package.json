@@ -5,7 +5,9 @@
   "description": "AI 호출 전담 Lambda 함수 (텍스트=Gemini, 이미지=Bedrock)",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test:local": "tsx src/local-test.ts"
+    "test:local": "tsx src/local-test.ts",
+    "bundle": "node esbuild.mjs",
+    "package": "npm run bundle && node zip.mjs"
   },
   "dependencies": {
     "@google/genai": "^0.9.0",
@@ -15,6 +17,8 @@
   "devDependencies": {
     "@types/aws-lambda": "^8.10.147",
     "@types/node": "^22.10.5",
+    "adm-zip": "^0.5.16",
+    "esbuild": "^0.24.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   }
