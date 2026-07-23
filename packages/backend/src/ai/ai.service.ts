@@ -5,8 +5,21 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI } from '@google/genai';
-import type { PlannerInput, WeeklyPlan } from '@recipe-planner/shared';
-import { WEEKLY_PLAN_SCHEMA } from './gemini.schemas';
+import type {
+  Difficulty,
+  PlannerInput,
+  RecipeDetail,
+  WeeklyPlan,
+} from '@recipe-planner/shared';
+import { RECIPE_DETAIL_SCHEMA, WEEKLY_PLAN_SCHEMA } from './gemini.schemas';
+
+/** 상세 레시피 생성에 필요한 컨텍스트 */
+export interface RecipeGenParams {
+  menuName: string;
+  servings: number;
+  difficulty: Difficulty;
+  excludedIngredients?: string[];
+}
 
 /**
  * AI 호출 전담 서비스.
@@ -51,6 +64,88 @@ export class AiService {
     }
 
     return this.parseWeeklyPlan(raw);
+  }
+
+  async generateRecipe(params: RecipeGenParams): Promise<RecipeDetail> {
+    const prompt = this.buildRecipePrompt(params);
+
+    let raw: string;
+    try {
+      const res = await this.genai.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: RECIPE_DETAIL_SCHEMA,
+          temperature: 0.7,
+        },
+      });
+      raw = res.text ?? '';
+    } catch (err) {
+      this.logger.error('Gemini 레시피 생성 호출 실패', err as Error);
+      throw new InternalServerErrorException('AI 레시피 생성에 실패했습니다.');
+    }
+
+    let parsed: RecipeDetail;
+    try {
+      parsed = JSON.parse(raw) as RecipeDetail;
+    } catch {
+      this.logger.error(`레시피 JSON 파싱 실패: ${raw.slice(0, 500)}`);
+      throw new InternalServerErrorException('AI 응답 형식이 올바르지 않습니다.');
+    }
+
+    if (
+      !parsed?.menuName ||
+      !Array.isArray(parsed.ingredients) ||
+      parsed.ingredients.length === 0 ||
+      !Array.isArray(parsed.steps) ||
+      parsed.steps.length === 0
+    ) {
+      this.logger.error('RecipeDetail 검증 실패: 재료/단계 누락');
+      throw new InternalServerErrorException('AI 레시피 결과가 불완전합니다.');
+    }
+
+    // 인원수는 요청값으로 강제 (AI가 다르게 넣는 경우 방지), tips 는 배열 보장
+    parsed.servings = params.servings;
+    if (!Array.isArray(parsed.tips)) parsed.tips = [];
+    return parsed;
+  }
+
+  private buildRecipePrompt(params: RecipeGenParams): string {
+    const { menuName, servings, difficulty, excludedIngredients } = params;
+
+    const difficultyLabel = {
+      EASY: '쉬움(간단한 조리, 재료·단계 최소)',
+      MEDIUM: '보통',
+      HARD: '어려움(복잡한 조리도 허용)',
+    }[difficulty];
+
+    const lines = [
+      '당신은 한국의 가정식 요리 레시피를 쓰는 전문 요리사입니다.',
+      `아래 메뉴의 상세 레시피를 ${servings}인분 기준으로 작성하세요.`,
+      '',
+      `- 메뉴: ${menuName}`,
+      `- 인원 수: ${servings}명 (모든 재료 수량을 이 인원수에 맞춰 계산)`,
+      `- 난이도: ${difficultyLabel}`,
+    ];
+
+    if (excludedIngredients && excludedIngredients.length > 0) {
+      lines.push(
+        `- 제외 식재료(절대 사용 금지): ${excludedIngredients.join(', ')}`,
+      );
+    }
+
+    lines.push(
+      '',
+      '[작성 규칙]',
+      `- ingredients: 재료명 + ${servings}인분 기준 수량(amount) + 단위(unit: g, ml, 개, 큰술 등).`,
+      '- steps: order 는 1부터 순서대로, instruction 은 한 단계씩 구체적으로.',
+      '- tips: 실패하지 않기 위한 실용적인 팁 1~3개.',
+      '- cookTimeMin: 전체 예상 조리 시간(분).',
+      '- 모든 텍스트는 한국어로.',
+    );
+
+    return lines.join('\n');
   }
 
   private parseWeeklyPlan(raw: string): WeeklyPlan {

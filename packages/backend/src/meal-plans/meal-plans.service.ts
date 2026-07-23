@@ -1,15 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { MealPlan } from '../entities';
+import type { DayOfWeek, MealSlot, MealTime } from '@recipe-planner/shared';
+import { MealPlan, Recipe } from '../entities';
 import { AiService } from '../ai/ai.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
+import { CreateRecipeDto } from './dto/create-recipe.dto';
 
 @Injectable()
 export class MealPlansService {
   constructor(
     @InjectRepository(MealPlan)
     private readonly mealPlanRepo: Repository<MealPlan>,
+    @InjectRepository(Recipe)
+    private readonly recipeRepo: Repository<Recipe>,
     private readonly aiService: AiService,
   ) {}
 
@@ -53,5 +57,81 @@ export class MealPlansService {
       throw new NotFoundException('생성된 식단이 없습니다.');
     }
     return latest;
+  }
+
+  /**
+   * ③ 상세 레시피.
+   * 캐시(UNIQUE meal_plan_id+day+meal_time) 조회 → 없으면 AI 생성 후 저장.
+   */
+  async getOrCreateRecipe(
+    mealPlanId: string,
+    dto: CreateRecipeDto,
+  ): Promise<Recipe> {
+    const mealPlan = await this.mealPlanRepo.findOne({
+      where: { id: mealPlanId },
+    });
+    if (!mealPlan) {
+      throw new NotFoundException('식단을 찾을 수 없습니다.');
+    }
+
+    // 1) 캐시 조회
+    const cached = await this.recipeRepo.findOne({
+      where: {
+        mealPlanId,
+        dayOfWeek: dto.day,
+        mealTime: dto.mealTime,
+      },
+    });
+    if (cached) {
+      return cached;
+    }
+
+    // 2) plan_data 에서 해당 슬롯의 메뉴명 확인
+    const menuName = this.resolveMenuName(mealPlan, dto.day, dto.mealTime);
+
+    // 3) AI 로 상세 레시피 생성
+    const recipeData = await this.aiService.generateRecipe({
+      menuName,
+      servings: mealPlan.servings,
+      difficulty: mealPlan.difficulty,
+      excludedIngredients: mealPlan.excludedIngredients ?? undefined,
+    });
+
+    // 4) 저장 (동시요청으로 UNIQUE 충돌 시 기존 캐시 반환)
+    try {
+      const recipe = this.recipeRepo.create({
+        mealPlanId,
+        dayOfWeek: dto.day,
+        mealTime: dto.mealTime,
+        recipeData,
+      });
+      return await this.recipeRepo.save(recipe);
+    } catch (err) {
+      const existing = await this.recipeRepo.findOne({
+        where: { mealPlanId, dayOfWeek: dto.day, mealTime: dto.mealTime },
+      });
+      if (existing) return existing;
+      throw err;
+    }
+  }
+
+  /** plan_data(WeeklyPlan)에서 요일·끼니에 해당하는 메뉴명을 찾는다. */
+  private resolveMenuName(
+    mealPlan: MealPlan,
+    day: DayOfWeek,
+    mealTime: MealTime,
+  ): string {
+    if (!mealPlan.planData) {
+      throw new NotFoundException('아직 주간 식단이 생성되지 않았습니다.');
+    }
+    const dayPlan = mealPlan.planData.find((d) => d.day === day);
+    if (!dayPlan) {
+      throw new NotFoundException(`식단에 ${day} 요일이 없습니다.`);
+    }
+    const slotKey = { BREAKFAST: 'breakfast', LUNCH: 'lunch', DINNER: 'dinner' }[
+      mealTime
+    ] as 'breakfast' | 'lunch' | 'dinner';
+    const slot: MealSlot = dayPlan[slotKey];
+    return slot.name;
   }
 }

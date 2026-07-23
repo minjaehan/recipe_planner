@@ -139,8 +139,20 @@ input[type='range'] {
   font-size: 0.9rem;
 }
 .meal {
+  display: block;
+  width: 100%;
+  text-align: left;
   padding: 0.7rem 0.9rem;
+  border: none;
   border-top: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: background 0.12s;
+}
+.meal:hover {
+  background: var(--accent-weak);
 }
 .meal:first-of-type {
   border-top: none;
@@ -157,5 +169,106 @@ input[type='range'] {
 }
 .meal-meta {
   font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* ===== 레시피 모달 ===== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 3rem 1rem;
+  overflow-y: auto;
+  z-index: 50;
+}
+.modal {
+  background: var(--card);
+  border-radius: 14px;
+  width: 100%;
+  max-width: 560px;
+  padding: 0 1.5rem 1.5rem;
+}
+.modal-head {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.1rem 0 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-weight: 700;
+  color: var(--accent);
+}
+.modal-close {
+  border: none;
+  background: transparent;
+  font-size: 1.1rem;
+  cursor: pointer;
+  color: var(--muted);
+}
+.modal-status {
+  padding: 2rem 0;
+  text-align: center;
+  color: var(--muted);
+}
+.modal-status.error {
+  color: #a12622;
+  white-space: pre-line;
+}
+.recipe h3 {
+  margin: 1.1rem 0 0.2rem;
+  font-size: 1.3rem;
+}
+.recipe-meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0 0 0.5rem;
+}
+.recipe h4 {
+  margin: 1.3rem 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--accent);
+}
+.ingredients {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ingredients li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.5rem 0.8rem;
+  font-size: 0.88rem;
+  border-top: 1px solid var(--line);
+}
+.ingredients li:first-child {
+  border-top: none;
+}
+.ingredients .amount {
+  color: var(--muted);
+}
+.steps {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+.steps li {
+  margin-bottom: 0.6rem;
+  line-height: 1.5;
+  font-size: 0.9rem;
+}
+.tips {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+.tips li {
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
   color: var(--muted);
 }

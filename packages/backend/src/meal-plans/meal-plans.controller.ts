@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { MealPlansService } from './meal-plans.service';
 import { CreateMealPlanDto } from './dto/create-meal-plan.dto';
+import { CreateRecipeDto } from './dto/create-recipe.dto';
 
 @Controller('meal-plans')
 export class MealPlansController {
@@ -16,5 +17,14 @@ export class MealPlansController {
   @Get('latest')
   findLatest() {
     return this.mealPlansService.findLatest();
+  }
+
+  /** ③ 상세 레시피 (캐시 조회 → 없으면 생성) */
+  @Post(':id/recipes')
+  getOrCreateRecipe(
+    @Param('id') id: string,
+    @Body() dto: CreateRecipeDto,
+  ) {
+    return this.mealPlansService.getOrCreateRecipe(id, dto);
   }
 }

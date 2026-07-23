@@ -1,4 +1,10 @@
-import type { PlannerInput, WeeklyPlan } from '@recipe-planner/shared';
+import type {
+  DayOfWeek,
+  MealTime,
+  PlannerInput,
+  RecipeDetail,
+  WeeklyPlan,
+} from '@recipe-planner/shared';
 
 // meal_plan 행 (백엔드 응답). planData 는 생성 후 채워짐.
 export interface MealPlanResponse extends PlannerInput {
@@ -34,4 +40,26 @@ export function getLatestMealPlan(): Promise<MealPlanResponse> {
   return fetch('/api/meal-plans/latest').then((r) =>
     handle<MealPlanResponse>(r),
   );
+}
+
+// recipe 행 (백엔드 응답). recipeData 가 실제 상세 레시피.
+export interface RecipeResponse {
+  id: string;
+  mealPlanId: string;
+  dayOfWeek: DayOfWeek;
+  mealTime: MealTime;
+  recipeData: RecipeDetail;
+  createdAt: string;
+}
+
+export function getRecipe(
+  mealPlanId: string,
+  day: DayOfWeek,
+  mealTime: MealTime,
+): Promise<RecipeResponse> {
+  return fetch(`/api/meal-plans/${mealPlanId}/recipes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ day, mealTime }),
+  }).then((r) => handle<RecipeResponse>(r));
 }
