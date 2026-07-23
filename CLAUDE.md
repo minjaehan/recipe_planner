@@ -347,7 +347,59 @@ TypeOrmModule.forRoot({
 
 ---
 
-## 9. 다음 작업
+## 9. 진행 상황 & 실제 구현 노트 (LIVE — 세션 간 컨텍스트 유지용)
 
-단계 0부터 시작. 폴더 구조 생성 → docker-compose → schema.sql 실행 → NestJS·React 초기 세팅.
-그다음 단계 1의 첫 기능(식단 생성) 구현.
+> 이 섹션은 실제 구현하며 원래 설계에서 달라진 점과 배포 진행 상황을 기록한다.
+> 위 1~8 섹션은 원 설계, 아래가 "실제 현재 상태".
+
+### 완료 단계
+- **단계 0 (로컬 환경)** ✅ — 모노레포(npm workspaces: shared/backend/frontend/lambdas),
+  Docker MySQL, schema.sql, NestJS+TypeORM 연결, React+Vite, `GET /api/health` 200.
+- **단계 1 (기능 구현)** ✅ — 아래 6개 기능 로컬 완성 후 커밋. (④ 이미지는 이후 제거, 아래 참조)
+- **단계 2 (Lambda 분리)** ✅ — AI 호출을 `packages/lambdas`로 이동, `AiService` 내부만
+  `LambdaInvoker.invoke`(AWS SDK)로 교체. 시그니처/컨트롤러/DB 무변경.
+- **단계 3 (배포)** 진행 중 — RDS 스키마 ✅, 텍스트 Lambda 배포·테스트 ✅, EC2 백엔드 실행 ✅,
+  **남은 것: S3 프론트 배포**.
+
+### 원 설계에서 바뀐 점 (중요)
+1. **④ 요리 이미지(Bedrock) 기능 제거됨.** 배포 계정 제약 때문:
+   - 계정이 **us-east-1 전용**(`RestrictRegionVirginia` SCP). 그 리전에 활성 텍스트→이미지
+     모델 없음(`amazon.nova-canvas-v1:0`=LEGACY, Stability는 편집 전용만 ACTIVE).
+   - Gemini 무료 티어는 이미지 생성 쿼터 0.
+   - → 이미지 Lambda/서비스/프론트 UI 전부 삭제. 현재 기능은 **①②③⑤⑥⑦ 6개**.
+   - 부활하려면: Gemini 결제 활성화 후 이미지 Lambda를 Gemini 이미지 모델로 복구.
+2. **Lambda는 2개→1개**: 이미지 제거로 `recipe-planner-text-ai`(Gemini 텍스트 5종을
+   `action`으로 분기) 하나만. 핸들러 `index.handler`, Node.js 20.x.
+3. **Gemini 모델 = `gemini-flash-latest`** (alias). `gemini-2.5-flash`는 신규 사용자 404.
+   SDK는 `@google/genai`. responseSchema의 minItems/maxItems는 문자열('7').
+4. **REST 경로에 `/api` 전역 프리픽스**. 프론트는 `VITE_API_BASE_URL`로 백엔드 절대주소를
+   주입받아 `${BASE}/api/...` 호출(dev는 빈값→Vite 프록시). 즉 배포 시 S3→EC2 직접 호출.
+5. **AWS_REGION = us-east-1** (EC2·Lambda 동일).
+
+### 로컬 개발 환경 특이사항
+- **로컬 Docker MySQL은 호스트 포트 3307** (호스트에 MySQL80이 3306 점유). `.env` DB_PORT=3307.
+  배포(RDS)는 3306.
+- **NestJS 로컬은 `127.0.0.1` 바인딩 + listen 재시도**: 이 Windows+Node 환경은 `0.0.0.0`/`::`
+  바인딩 시 간헐적 `listen EFAULT`(errno -4074) 크래시. main.ts에 EFAULT 재시도 로직 있음.
+  배포(EC2)는 `HOST=0.0.0.0`.
+- **watch(start:dev) 도는 중 `nest build`(deleteOutDir) 금지** — dist 충돌로 크래시. 검증은
+  `tsc --noEmit` 사용.
+- 단계 2 이후 **로컬에서 NestJS 경유 AI 호출은 배포된 Lambda + AWS 자격증명 필요**. Lambda
+  함수 로직 단독 테스트는 `npm run test:local -w @recipe-planner/lambdas` (GEMINI_API_KEY만 필요).
+
+### 배포 인프라 / 원격
+- Git 원격: `github.com/minjaehan/recipe_planner` (main).
+- 상세 배포 절차: **`DEPLOY.md`** 참조. RDS FK 권한 없을 때용 **`schema.rds.sql`** 별도 존재.
+- 텍스트 Lambda 번들: `npm run package -w @recipe-planner/lambdas` → `dist-bundle/text-ai.zip`
+  (@google/genai 포함, @aws-sdk는 런타임 제공이라 external).
+
+### 현재 REST 엔드포인트 (모두 `/api` 프리픽스)
+`GET /api/health`, `POST /api/meal-plans`, `GET /api/meal-plans/latest`,
+`POST /api/meal-plans/:id/recipes`, `POST /api/meal-plans/:id/nutrition`,
+`POST /api/meal-plans/:id/shopping-list`, `POST /api/meal-plans/:id/chat`.
+(④ `.../image` 는 제거됨)
+
+### 다음 작업
+S3 정적 호스팅으로 프론트 배포: `packages/frontend/.env.production`에
+`VITE_API_BASE_URL=http://<EC2>:3000` → `npm run build` → `aws s3 sync dist/ s3://<버킷>/`.
+그 후(선택): EC2 상주(pm2)·보안그룹 3000 오픈 확인, GitHub Actions 자동화.
