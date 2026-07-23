@@ -9,6 +9,7 @@ import type {
   ShoppingList,
   WeeklyPlan,
 } from './types';
+// 참고: ④ 요리 이미지(Bedrock/이미지 생성) 기능은 계정 제약으로 제거됨.
 
 // ===== AI 호출 파라미터 (NestJS·Lambda 공유) =====
 export interface RecipeGenParams {
@@ -44,12 +45,4 @@ export interface TextAiResultMap {
   nutrition: NutritionReport;
   shopping: ShoppingList;
   chat: string; // 챗봇 응답 텍스트
-}
-
-// ===== 이미지 Lambda (Bedrock) 요청/응답 =====
-export interface ImageAiRequest {
-  recipe: RecipeDetail;
-}
-export interface ImageAiResponse {
-  image: string; // base64 data URL
 }

@@ -4,8 +4,6 @@
  * (모노레포 루트 .env 를 읽도록 GEMINI_API_KEY 등을 환경에 넣고 실행)
  */
 import { handler as textHandler } from './text-handler';
-import { handler as imageHandler } from './image-handler';
-import type { RecipeDetail } from '@recipe-planner/shared';
 
 function loadEnvFromRoot() {
   // 루트 .env 를 간단 파싱해 process.env 에 주입 (dotenv 없이)
@@ -70,19 +68,6 @@ async function main() {
       }),
     );
   }
-
-  await run('image (이미지, AWS 필요)', only, 'image', () =>
-    imageHandler({
-      recipe: {
-        menuName: '두부김치',
-        servings: 2,
-        ingredients: [{ name: '두부', amount: 1, unit: '모' }],
-        steps: [{ order: 1, instruction: '두부를 부친다' }],
-        tips: [],
-        cookTimeMin: 15,
-      } as RecipeDetail,
-    }),
-  );
 }
 
 async function run<T>(
