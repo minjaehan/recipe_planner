@@ -114,26 +114,26 @@ cd recipe_planner
 nano .env                              # 위 1-A 값 (HOST=0.0.0.0, PORT=3000 포함)
 
 # 3) 빌드 & 실행
-docker build -t recipe-api:latest .
+docker build -t recipe-planner:latest .
 docker run -d \
-  --name recipe-api \
+  --name recipe-planner \
   --restart unless-stopped \           # 크래시 재시작 + EC2 재부팅 시 자동 시작
   -p 3000:3000 \
   --env-file ~/recipe_planner/.env \
-  recipe-api:latest
+  recipe-planner:latest
 ```
 - `--restart unless-stopped`: 재부팅·크래시 자동 복구. `docker stop` 한 경우만 안 켜짐.
 - 컨테이너는 **EC2 IAM 역할 자격증명을 자동 상속** → `lambda:InvokeFunction` 그대로 동작(.env에 AWS 키 불필요).
 - RDS: 브리지 네트워크 아웃바운드는 EC2 ENI로 나가므로 **RDS SG "EC2 SG 허용" 규칙 그대로 유효**.
-- 로그/상태: `docker logs -f recipe-api`, `docker ps`.
+- 로그/상태: `docker logs -f recipe-planner`, `docker ps`.
 - pm2에서 넘어온 경우 포트 충돌 방지: `pm2 delete recipe-backend && pm2 save`.
 
 **코드 갱신 사이클**:
 ```bash
 cd ~/recipe_planner && git pull
-docker build -t recipe-api:latest .
-docker stop recipe-api && docker rm recipe-api
-docker run -d --name recipe-api --restart unless-stopped -p 3000:3000 --env-file .env recipe-api:latest
+docker build -t recipe-planner:latest .
+docker stop recipe-planner && docker rm recipe-planner
+docker run -d --name recipe-planner --restart unless-stopped -p 3000:3000 --env-file .env recipe-planner:latest
 ```
 
 > EC2 보안그룹 인바운드 `PORT`(3000) 열기.
@@ -180,3 +180,7 @@ aws s3 sync dist/ s3://<버킷명>/ --delete
 - `AI 처리 실패 (Lambda 호출 실패)` → EC2 역할의 `lambda:InvokeFunction`, 함수명/리전 일치 확인.
 - DB 연결 실패 → RDS SG 3306, `DB_*` 값, `DB_NAME`이 기존 DB인지.
 - 프론트 요청이 `localhost`로 감 → `VITE_API_BASE_URL` 없이 빌드됨. 다시 빌드.
+- `docker build ... dockerDesktopLinuxEngine ... cannot find the file specified` → Docker 엔진 미실행.
+  로컬(Win)은 Docker Desktop 앱 실행, EC2는 `sudo systemctl enable --now docker`.
+- `docker: 'docker buildx build' requires 1 argument` → build 명령 **맨 끝의 빌드 컨텍스트 `.`** 누락.
+  `docker build -t recipe-planner:latest .` 처럼 끝에 `공백 + .` 필요.
