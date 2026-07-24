@@ -184,3 +184,10 @@ aws s3 sync dist/ s3://<버킷명>/ --delete
   로컬(Win)은 Docker Desktop 앱 실행, EC2는 `sudo systemctl enable --now docker`.
 - `docker: 'docker buildx build' requires 1 argument` → build 명령 **맨 끝의 빌드 컨텍스트 `.`** 누락.
   `docker build -t recipe-planner:latest .` 처럼 끝에 `공백 + .` 필요.
+- `docker: open .../.env: no such file or directory` (근데 `ls`엔 보임) → 레포가 중첩됨
+  (`~/recipe_planner/recipe_planner`). `--env-file`에 절대경로 대신 **`$PWD/.env`** 사용.
+- 컨테이너가 `getaddrinfo ENOTFOUND ...` 로 재시작 반복 → **docker `--env-file`은 dotenv와 달리
+  인라인 `#` 주석·값 뒤 공백을 안 뗀다.** `DB_HOST`/`HOST` 값에 주석·공백이 붙어 오염된 것.
+  `.env`를 정리: `sed -i -e 's/[[:space:]]\+#.*$//' -e 's/[[:space:]]\+$//' .env`
+  후 `docker rm -f recipe-planner` → `docker run ...` 재생성(‐‐env‐file은 생성 시점에만 읽힘).
+  검증: `grep -E '^(DB_HOST|HOST|PORT)=' .env | cat -A` → 값 바로 뒤 `$`.
