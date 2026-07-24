@@ -1,13 +1,17 @@
 # 배포 가이드 (단계 3)
 
-구성: **S3(프론트) → EC2/NestJS → Lambda(텍스트 AI) + RDS(MySQL)**
+구성: **S3(프론트) → EC2/NestJS(도커) → Lambda(텍스트=Bedrock, 이미지=Gemini) + RDS(MySQL)**
 
-배포 순서: **① RDS 스키마 → ② 텍스트 Lambda → ③ EC2 백엔드 → ④ S3 프론트**
+배포 순서: **① RDS 스키마 → ② Lambda 2개 → ③ EC2 백엔드(도커) → ④ S3 프론트**
 
 리전: 계정이 **us-east-1**로 제한됨(`RestrictRegionVirginia`). Lambda·EC2 모두 us-east-1.
 
-> ④ 요리 이미지(Bedrock) 기능은 계정 제약(us-east-1에 활성 텍스트→이미지 모델 없음,
-> Gemini 무료티어 이미지 불가)으로 **제거**됨. 나머지 6개 기능은 정상.
+> **AI 모델 배치(2026-07)**: 텍스트(식단·레시피·영양·장보기·챗봇)=Bedrock Claude Haiku,
+> 이미지(요리 사진)=Gemini/Imagen. **7개 기능 전부 동작.** (초기엔 이미지 제거됐다가 부활)
+>
+> ⚠️ **함수명은 `michael-han-` 접두어 필수**: EC2 역할 `SafeRole-michael.han`이 가드레일로
+> `michael-han-*` 함수만 호출 허용(역할 편집 불가). 실제 배포명 =
+> `michael-han-recipe-text-ai`, `michael-han-recipe-image-ai`. (아래 표/명령의 `recipe-planner-*`는 예시)
 
 ---
 
@@ -21,8 +25,8 @@
 | `DB_USER` / `DB_PASSWORD` | RDS 계정 | 생성 시 지정값 |
 | `DB_NAME` | **기존 DB(스키마) 이름** | 네가 만든 DB |
 | `AWS_REGION` | `us-east-1` | Lambda 배포 리전 |
-| `LAMBDA_TEXT_FN` | `recipe-planner-text-ai` | 텍스트 함수명(Bedrock)과 일치 |
-| `LAMBDA_IMAGE_FN` | `recipe-planner-image-ai` | 이미지 함수명(Gemini)과 일치 |
+| `LAMBDA_TEXT_FN` | `michael-han-recipe-text-ai` | 텍스트 함수명(Bedrock)과 일치 |
+| `LAMBDA_IMAGE_FN` | `michael-han-recipe-image-ai` | 이미지 함수명(Gemini)과 일치 |
 | `HOST` | `0.0.0.0` | 외부 접속 허용 |
 | `PORT` | `3000` | (원하면 80) |
 
@@ -159,11 +163,13 @@ docker run -d --name recipe-planner --restart unless-stopped -p 3000:3000 --env-
 
 ## 5. IAM (Lambda 연결)
 
-- **EC2 인스턴스 역할** → `lambda:InvokeFunction` (텍스트·이미지 두 함수):
+- **EC2 인스턴스 역할 `SafeRole-michael.han`** → `lambda:InvokeFunction` (텍스트·이미지 두 함수).
+  이 역할은 **가드레일이라 직접 편집 불가**하고, **`michael-han-*` 접두어 함수만** 호출 허용한다.
+  → 새 Lambda는 반드시 그 접두어로 생성해야 한다(그러면 별도 정책 추가 없이 invoke됨).
   ```json
   { "Effect":"Allow","Action":"lambda:InvokeFunction",
-    "Resource":["arn:aws:lambda:us-east-1:<ACCT>:function:recipe-planner-text-ai",
-                "arn:aws:lambda:us-east-1:<ACCT>:function:recipe-planner-image-ai"] }
+    "Resource":["arn:aws:lambda:us-east-1:<ACCT>:function:michael-han-recipe-text-ai",
+                "arn:aws:lambda:us-east-1:<ACCT>:function:michael-han-recipe-image-ai"] }
   ```
   `.env`엔 AWS 키 넣지 않음(역할이 자동 주입).
 - **텍스트 Lambda 실행 역할**: `bedrock:InvokeModel` 필요(+ 콘솔 모델 액세스). 그 외 기본(로그).
@@ -175,7 +181,7 @@ curl http://<EC2주소>:3000/api/health
 curl -X POST http://<EC2주소>:3000/api/meal-plans \
   -H "Content-Type: application/json" \
   -d '{"preferredIngredients":["두부"],"servings":2,"difficulty":"EASY"}'
-# → 7일 식단 JSON 이면 EC2→Lambda→Gemini→RDS 저장까지 성공
+# → 7일 식단 JSON 이면 EC2→Lambda(Bedrock)→RDS 저장까지 성공
 ```
 
 ---
@@ -196,6 +202,13 @@ aws s3 sync dist/ s3://<버킷명>/ --delete
 
 ## 트러블슈팅
 - `AI 처리 실패 (Lambda 호출 실패)` → EC2 역할의 `lambda:InvokeFunction`, 함수명/리전 일치 확인.
+- `AccessDeniedException: ... not authorized to perform: lambda:InvokeFunction on ...:function:<이름>`
+  → 그 함수명이 `SafeRole-michael.han`이 허용하는 **`michael-han-*` 접두어**를 벗어남. 역할은 편집 불가이니
+  **함수를 `michael-han-recipe-*` 이름으로 다시 만들고**(Lambda는 개명 불가 → 새로 생성) `.env`의
+  `LAMBDA_TEXT_FN`/`LAMBDA_IMAGE_FN`을 그 이름으로 맞춘 뒤 컨테이너 재생성.
+- 텍스트 Lambda `ResourceNotFoundException: ... end of its life` → 지정한 Bedrock 모델이 EOL.
+  `BEDROCK_MODEL_ID`를 현재 살아있는 모델(콘솔 교차리전 추론/모델카탈로그에서 확인)로 교체.
+- Nova로 텍스트 시 한국어가 횡설수설 → 모델 능력 문제. `BEDROCK_MODEL_ID`를 Claude Haiku로.
 - DB 연결 실패 → RDS SG 3306, `DB_*` 값, `DB_NAME`이 기존 DB인지.
 - 프론트 요청이 `localhost`로 감 → `VITE_API_BASE_URL` 없이 빌드됨. 다시 빌드.
 - `docker build ... dockerDesktopLinuxEngine ... cannot find the file specified` → Docker 엔진 미실행.

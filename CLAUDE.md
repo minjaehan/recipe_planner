@@ -358,8 +358,9 @@ TypeOrmModule.forRoot({
 - **단계 1 (기능 구현)** ✅ — 7개 기능 로컬 완성 후 커밋.
 - **단계 2 (Lambda 분리)** ✅ — AI 호출을 `packages/lambdas`로 이동, `AiService` 내부만
   `LambdaInvoker.invoke`(AWS SDK)로 교체. 시그니처/컨트롤러/DB 무변경.
-- **단계 3 (배포)** 진행 중 — RDS 스키마 ✅, 텍스트 Lambda(Bedrock) ✅, EC2 백엔드 도커 상주 ✅,
-  S3 프론트 ✅. **남은 것: 이미지 Lambda(Gemini) 배포 + 백엔드/프론트 재배포**.
+- **단계 3 (배포)** ✅ **완료** — RDS 스키마 ✅, 텍스트 Lambda(Bedrock) ✅, 이미지 Lambda(Gemini) ✅,
+  EC2 백엔드 도커 상주 ✅, S3 프론트 ✅. **7개 기능 전부 프로덕션 동작 확인.**
+  (선택 잔여: GitHub Actions 자동화)
 
 ### 원 설계에서 바뀐 점 (중요)
 1. **AI 모델 역할이 반전됨 (2026-07): 텍스트=Bedrock, 이미지=Gemini.**
@@ -368,6 +369,10 @@ TypeOrmModule.forRoot({
    - 이미지는 새 Gemini 키(결제 활성화)로 부활 → 4번 기능 복구. **현재 기능 ①②③④⑤⑥⑦ 7개.**
 2. **Lambda 2개**: `text-ai`(Bedrock, action 5종 분기) + `image-ai`(Gemini/Imagen).
    둘 다 핸들러 `index.handler`, Node.js 20.x. 백엔드는 `LAMBDA_TEXT_FN`/`LAMBDA_IMAGE_FN`로 각각 invoke.
+   - ⚠️ **실제 배포 함수명은 `michael-han-recipe-text-ai` / `michael-han-recipe-image-ai`**.
+     EC2 역할 `SafeRole-michael.han`이 **`michael-han-*` 접두어 함수만** 호출 허용(가드레일, 편집 불가).
+     → 새 함수는 반드시 이 접두어로 생성해야 `AccessDeniedException` 없이 invoke됨.
+     (코드/`.env.example`의 `recipe-planner-*`는 일반 예시 기본값일 뿐, 실제는 `.env`가 덮어씀.)
 3. **텍스트 = Bedrock Converse + tool-use**로 JSON 구조화(Gemini responseSchema 대체).
    - 모델 기본 `us.anthropic.claude-haiku-4-5-20251001-v1:0`, env `BEDROCK_MODEL_ID`로 교체.
    - ⚠️ `claude-3-5-haiku-20241022`는 EOL(ResourceNotFound). 현재 살아있는 ID를 콘솔서 확인.
@@ -405,7 +410,7 @@ TypeOrmModule.forRoot({
 `POST /api/meal-plans/:id/chat`.
 
 ### 다음 작업
-이미지 Lambda(Gemini) 배포: `image-ai.zip` 새 함수(Node20, `index.handler`, 제한시간 60초,
-env `GEMINI_API_KEY`) → 백엔드 `.env`에 `LAMBDA_IMAGE_FN` + EC2 역할에 그 함수 `lambda:InvokeFunction`
-→ 백엔드 도커 재배포(컨트롤러/서비스 변경) + 프론트 재빌드·S3(App/api 변경).
-그 후(선택): GitHub Actions 자동화.
+핵심 배포는 전부 완료(7개 기능 프로덕션 동작). 남은 것은 선택 개선:
+- GitHub Actions로 배포 자동화(Lambda 코드 갱신, 백엔드 도커 재배포, 프론트 S3 sync).
+- 중첩 폴더(`recipe_planner/recipe_planner`) 정리.
+- (원하면) 텍스트 Bedrock 모델 상향(Haiku→Sonnet)·이미지 모델 튜닝.
