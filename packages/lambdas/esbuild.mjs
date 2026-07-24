@@ -1,5 +1,6 @@
 // 텍스트 핸들러를 단일 파일로 번들 → dist-bundle/text/index.js
-// @google/genai 는 번들에 포함, @aws-sdk/* 는 Lambda 런타임(Node 18+) 제공이라 external.
+// 텍스트=Bedrock 으로 전환 후 @aws-sdk/* 만 쓰며, 이는 Lambda 런타임(Node 20) 제공이라 external.
+// (@google/genai 는 텍스트 핸들러에서 더 이상 import 안 함 → 번들에 미포함)
 import { build } from 'esbuild';
 
 await build({

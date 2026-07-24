@@ -30,7 +30,7 @@ export interface ChatGenParams {
   recipeSummaries: string[];
 }
 
-// ===== 텍스트 Lambda (Gemini) 요청/응답 =====
+// ===== 텍스트 Lambda (Bedrock, Claude Haiku) 요청/응답 =====
 export type TextAiRequest =
   | { action: 'mealPlan'; input: PlannerInput }
   | { action: 'recipe'; params: RecipeGenParams }

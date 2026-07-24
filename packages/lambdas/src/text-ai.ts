@@ -1,4 +1,9 @@
-import { GoogleGenAI } from '@google/genai';
+import {
+  BedrockRuntimeClient,
+  ConverseCommand,
+  type ContentBlock,
+  type Message,
+} from '@aws-sdk/client-bedrock-runtime';
 import type {
   ChatGenParams,
   NutritionReport,
@@ -10,37 +15,78 @@ import type {
   WeeklyPlan,
 } from '@recipe-planner/shared';
 import {
-  NUTRITION_REPORT_SCHEMA,
-  RECIPE_DETAIL_SCHEMA,
-  SHOPPING_LIST_SCHEMA,
-  WEEKLY_PLAN_SCHEMA,
-} from './gemini-schemas';
+  NUTRITION_REPORT_TOOL_SCHEMA,
+  RECIPE_DETAIL_TOOL_SCHEMA,
+  SHOPPING_LIST_TOOL_SCHEMA,
+  WEEKLY_PLAN_TOOL_SCHEMA,
+} from './bedrock-schemas';
 
-// 항상 최신 flash 모델을 가리키는 alias (특정 버전 deprecation 회피)
-const MODEL = 'gemini-flash-latest';
+// Bedrock 모델 ID. 기본은 Claude 3.5 Haiku(US 교차리전 추론 프로파일) — 한국어 품질 때문에 선택.
+// 필요 시 환경변수 BEDROCK_MODEL_ID 로 교체 (예: us.amazon.nova-pro-v1:0, us.anthropic.claude-3-5-sonnet-20241022-v2:0).
+const MODEL_ID =
+  process.env.BEDROCK_MODEL_ID ?? 'us.anthropic.claude-3-5-haiku-20241022-v1:0';
 
-let client: GoogleGenAI | null = null;
-function genai(): GoogleGenAI {
+let client: BedrockRuntimeClient | null = null;
+function bedrock(): BedrockRuntimeClient {
   if (!client) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error('GEMINI_API_KEY 가 설정되지 않았습니다.');
-    client = new GoogleGenAI({ apiKey });
+    const region = process.env.AWS_REGION ?? 'us-east-1';
+    client = new BedrockRuntimeClient({ region });
   }
   return client;
 }
 
-/** 공통 Gemini JSON 호출 (프롬프트 + 스키마 → raw text) */
-async function callJson(
-  prompt: string,
-  responseSchema: object,
+// 구조화 호출 공통 시스템 지시.
+const STRUCTURED_SYSTEM =
+  '당신은 요청을 처리한 뒤 반드시 제공된 도구(tool)를 호출하여 결과를 반환합니다. ' +
+  '자유 텍스트로 답하지 말고 도구 호출로만 응답하세요. 모든 텍스트 값은 한국어로 작성합니다.';
+
+/**
+ * Bedrock Converse + tool-use 로 구조화 JSON 을 강제한다. (Gemini responseSchema 대체)
+ * tool 의 inputSchema 를 원하는 JSON 스키마로 주고 그 tool 을 호출하도록 강제 →
+ * 모델의 toolUse.input 이 곧 파싱된 객체.
+ */
+async function callStructured<T>(
+  userPrompt: string,
+  toolName: string,
+  schema: object,
   temperature: number,
-): Promise<string> {
-  const res = await genai().models.generateContent({
-    model: MODEL,
-    contents: prompt,
-    config: { responseMimeType: 'application/json', responseSchema, temperature },
-  });
-  return res.text ?? '';
+): Promise<T> {
+  const res = await bedrock().send(
+    new ConverseCommand({
+      modelId: MODEL_ID,
+      system: [{ text: STRUCTURED_SYSTEM }],
+      messages: [{ role: 'user', content: [{ text: userPrompt }] }],
+      inferenceConfig: { temperature, maxTokens: 4096 },
+      toolConfig: {
+        tools: [
+          {
+            toolSpec: {
+              name: toolName,
+              description: '요청 결과를 이 도구로 반환하세요.',
+              // schema 는 표준 JSON Schema 객체. SDK 의 DocumentType(재귀 유니온)으로 캐스팅.
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              inputSchema: { json: schema as any },
+            },
+          },
+        ],
+        toolChoice: { tool: { name: toolName } },
+      },
+    }),
+  );
+
+  const blocks: ContentBlock[] = res.output?.message?.content ?? [];
+  const toolUse = blocks.find((b) => 'toolUse' in b && b.toolUse)?.toolUse;
+  if (toolUse?.input !== undefined) {
+    return toolUse.input as T;
+  }
+  // 폴백: 도구를 안 쓰고 텍스트로 JSON 을 뱉은 경우 파싱 시도.
+  const text = blocks.find((b) => 'text' in b && b.text)?.text ?? '';
+  const jsonStr = text.slice(text.indexOf('{') >= 0 ? text.indexOf('{') : 0);
+  try {
+    return JSON.parse(jsonStr) as T;
+  } catch {
+    throw new Error('AI 응답 형식이 올바르지 않습니다.');
+  }
 }
 
 /** WeeklyPlan 을 프롬프트용 텍스트로 요약 */
@@ -72,17 +118,17 @@ const DIFFICULTY_LABEL = {
 
 // ===== ② 주간 식단표 =====
 export async function generateMealPlan(input: PlannerInput): Promise<WeeklyPlan> {
-  const raw = await callJson(buildMealPlanPrompt(input), WEEKLY_PLAN_SCHEMA, 1.0);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error('AI 응답 형식이 올바르지 않습니다.');
-  }
+  const wrapped = await callStructured<{ days?: WeeklyPlan }>(
+    buildMealPlanPrompt(input),
+    'submit_weekly_plan',
+    WEEKLY_PLAN_TOOL_SCHEMA,
+    1.0,
+  );
+  const parsed = wrapped?.days;
   if (!Array.isArray(parsed) || parsed.length !== 7) {
     throw new Error('AI 식단 결과가 불완전합니다.');
   }
-  return parsed as WeeklyPlan;
+  return parsed;
 }
 
 function buildMealPlanPrompt(input: PlannerInput): string {
@@ -118,7 +164,7 @@ function buildMealPlanPrompt(input: PlannerInput): string {
   lines.push(
     '',
     '[작성 규칙]',
-    '- day 필드는 반드시 MON, TUE, WED, THU, FRI, SAT, SUN 순서로 정확히 7개.',
+    '- days 배열은 반드시 MON, TUE, WED, THU, FRI, SAT, SUN 순서로 정확히 7개.',
     '- 같은 메뉴가 일주일 내에 반복되지 않도록 다양하게 구성.',
     '- calories 는 "1인분" 기준 예상 칼로리(kcal), cookTimeMin 은 예상 조리 시간(분).',
     '- 아침은 비교적 가볍게, 점심·저녁은 그보다 든든하게 균형을 맞출 것.',
@@ -144,13 +190,12 @@ function buildMealPlanPrompt(input: PlannerInput): string {
 export async function generateRecipe(
   params: RecipeGenParams,
 ): Promise<RecipeDetail> {
-  const raw = await callJson(buildRecipePrompt(params), RECIPE_DETAIL_SCHEMA, 0.7);
-  let parsed: RecipeDetail;
-  try {
-    parsed = JSON.parse(raw) as RecipeDetail;
-  } catch {
-    throw new Error('AI 응답 형식이 올바르지 않습니다.');
-  }
+  const parsed = await callStructured<RecipeDetail>(
+    buildRecipePrompt(params),
+    'submit_recipe',
+    RECIPE_DETAIL_TOOL_SCHEMA,
+    0.7,
+  );
   if (
     !parsed?.menuName ||
     !Array.isArray(parsed.ingredients) ||
@@ -208,13 +253,12 @@ export async function generateNutritionReport(
     '- 모든 텍스트는 한국어로.',
   ].join('\n');
 
-  const raw = await callJson(prompt, NUTRITION_REPORT_SCHEMA, 0.5);
-  let parsed: NutritionReport;
-  try {
-    parsed = JSON.parse(raw) as NutritionReport;
-  } catch {
-    throw new Error('AI 응답 형식이 올바르지 않습니다.');
-  }
+  const parsed = await callStructured<NutritionReport>(
+    prompt,
+    'submit_nutrition_report',
+    NUTRITION_REPORT_TOOL_SCHEMA,
+    0.5,
+  );
   if (!parsed?.macroRatio || !Array.isArray(parsed.micronutrients)) {
     throw new Error('AI 영양 분석 결과가 불완전합니다.');
   }
@@ -244,13 +288,12 @@ export async function generateShoppingList(
     );
   }
 
-  const raw = await callJson(lines.join('\n'), SHOPPING_LIST_SCHEMA, 0.4);
-  let parsed: ShoppingList;
-  try {
-    parsed = JSON.parse(raw) as ShoppingList;
-  } catch {
-    throw new Error('AI 응답 형식이 올바르지 않습니다.');
-  }
+  const parsed = await callStructured<ShoppingList>(
+    lines.join('\n'),
+    'submit_shopping_list',
+    SHOPPING_LIST_TOOL_SCHEMA,
+    0.4,
+  );
   if (!parsed?.categories || !Array.isArray(parsed.categories)) {
     throw new Error('AI 장보기 결과가 불완전합니다.');
   }
@@ -273,17 +316,28 @@ export async function chat(params: ChatGenParams): Promise<string> {
     contextLines.push('', '[생성된 상세 레시피]', ...recipeSummaries);
   }
 
-  const contents = [
-    ...history.map((m) => ({ role: m.role, parts: [{ text: m.content }] })),
-    { role: 'user' as const, parts: [{ text: message }] },
+  // Converse 는 role 이 user|assistant 만 허용 → Gemini 의 'model' 을 'assistant' 로 매핑.
+  const messages: Message[] = [
+    ...history.map(
+      (m): Message => ({
+        role: m.role === 'model' ? 'assistant' : 'user',
+        content: [{ text: m.content }],
+      }),
+    ),
+    { role: 'user', content: [{ text: message }] },
   ];
 
-  const res = await genai().models.generateContent({
-    model: MODEL,
-    contents,
-    config: { systemInstruction: contextLines.join('\n'), temperature: 0.7 },
-  });
-  const reply = res.text ?? '';
+  const res = await bedrock().send(
+    new ConverseCommand({
+      modelId: MODEL_ID,
+      system: [{ text: contextLines.join('\n') }],
+      messages,
+      inferenceConfig: { temperature: 0.7, maxTokens: 1024 },
+    }),
+  );
+
+  const reply =
+    res.output?.message?.content?.find((b) => 'text' in b && b.text)?.text ?? '';
   if (!reply.trim()) throw new Error('AI 응답이 비어 있습니다.');
   return reply;
 }

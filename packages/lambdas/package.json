@@ -2,7 +2,7 @@
   "name": "@recipe-planner/lambdas",
   "version": "0.0.1",
   "private": true,
-  "description": "AI 호출 전담 Lambda 함수 (텍스트=Gemini, 이미지=Bedrock)",
+  "description": "AI 호출 전담 Lambda 함수 (텍스트=Bedrock Nova, 이미지=Gemini)",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test:local": "tsx src/local-test.ts",
@@ -10,6 +10,7 @@
     "package": "npm run bundle && node zip.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.716.0",
     "@google/genai": "^0.9.0",
     "@recipe-planner/shared": "*"
   },
