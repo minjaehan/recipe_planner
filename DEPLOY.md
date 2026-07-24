@@ -21,38 +21,54 @@
 | `DB_USER` / `DB_PASSWORD` | RDS 계정 | 생성 시 지정값 |
 | `DB_NAME` | **기존 DB(스키마) 이름** | 네가 만든 DB |
 | `AWS_REGION` | `us-east-1` | Lambda 배포 리전 |
-| `LAMBDA_TEXT_FN` | `recipe-planner-text-ai` | 배포한 함수명과 일치 |
+| `LAMBDA_TEXT_FN` | `recipe-planner-text-ai` | 텍스트 함수명(Bedrock)과 일치 |
+| `LAMBDA_IMAGE_FN` | `recipe-planner-image-ai` | 이미지 함수명(Gemini)과 일치 |
 | `HOST` | `0.0.0.0` | 외부 접속 허용 |
 | `PORT` | `3000` | (원하면 80) |
 
-> 백엔드엔 `GEMINI_API_KEY`·AWS 키 **불필요**. Gemini는 Lambda가 쓰고, AWS 인증은 **EC2 IAM 역할**.
+> 백엔드엔 AI 키 **불필요**. 텍스트=Bedrock(EC2/Lambda IAM 역할), 이미지=Gemini(이미지 Lambda 자체 키).
 
-### (B) 텍스트 Lambda 환경변수 (`recipe-planner-text-ai`)
-| 변수 | 값 |
-|---|---|
-| `GEMINI_API_KEY` | 발급 키 |
+### (B) Lambda 환경변수
+- **텍스트 `recipe-planner-text-ai` (Bedrock)**: 키 없음. (선택) `BEDROCK_MODEL_ID`
+  기본 `us.anthropic.claude-haiku-4-5-20251001-v1:0`. 실행 역할에 `bedrock:InvokeModel` +
+  Bedrock 콘솔 모델 액세스 필요. ⚠️ `claude-3-5-haiku-20241022`는 EOL — 살아있는 ID 콘솔 확인.
+- **이미지 `recipe-planner-image-ai` (Gemini)**: `GEMINI_API_KEY`=결제 활성화된 키.
+  (선택) `GEMINI_IMAGE_MODEL` 기본 `imagen-4.0-generate-001`.
 
 ### (C) 프론트 빌드 변수
 `packages/frontend/.env.production` → `VITE_API_BASE_URL=http://<EC2주소>:3000`
 
 ---
 
-## 2. 텍스트 Lambda 배포
+## 2. Lambda 배포 (텍스트=Bedrock, 이미지=Gemini)
 
 ```bash
 cd packages/lambdas
-npm run package        # → dist-bundle/text-ai.zip
+npm run package        # → dist-bundle/text-ai.zip(~6KB), image-ai.zip(~275KB)
 ```
+
+### (A) 텍스트 `recipe-planner-text-ai` (Bedrock)
 - **콘솔**: 함수 생성 → Node.js 20.x → `text-ai.zip` 업로드 → 핸들러 `index.handler`
-  → 제한시간 30초, 메모리 512MB → 환경변수 `GEMINI_API_KEY` → 테스트
+  → 제한시간 30초, 메모리 512MB → **환경변수 키 없음**
+- **선행**: Bedrock 콘솔에서 Claude 모델 액세스 활성화 + 실행 역할에 `bedrock:InvokeModel`
 - **테스트 이벤트**:
   ```json
   {"action":"mealPlan","input":{"preferredIngredients":["두부"],"servings":2,"difficulty":"EASY"}}
   ```
-  → 7일 식단 JSON 이면 성공.
-- **코드 갱신 시**(CLI 가능하면): `aws lambda update-function-code --function-name recipe-planner-text-ai --zip-file fileb://dist-bundle/text-ai.zip --region us-east-1`
+  → 한국어 7일 식단 JSON 이면 성공. (Nova는 한국어 깨짐 → Claude Haiku 권장)
 
-> 함수명이 백엔드 `.env`의 `LAMBDA_TEXT_FN`, 리전이 `AWS_REGION`과 **일치**해야 함.
+### (B) 이미지 `recipe-planner-image-ai` (Gemini)
+- **콘솔**: 함수 생성 → Node.js 20.x → `image-ai.zip` 업로드 → 핸들러 `index.handler`
+  → **제한시간 60초**(이미지 10~20초), 메모리 512MB → 환경변수 `GEMINI_API_KEY`(결제 키)
+- **로컬 선검증**(AWS 불필요): 루트 `.env`에 `GEMINI_API_KEY` → `npm run test:local -w @recipe-planner/lambdas -- image` → `data:image/png;base64,...`
+- **테스트 이벤트**:
+  ```json
+  {"recipe":{"menuName":"두부김치","servings":2,"ingredients":[{"name":"두부","amount":1,"unit":"모"}],"steps":[{"order":1,"instruction":"부친다"}],"tips":[],"cookTimeMin":15}}
+  ```
+  → `{"image":"data:image/png;base64,..."}` 이면 성공.
+
+> 함수명이 백엔드 `.env`의 `LAMBDA_TEXT_FN`/`LAMBDA_IMAGE_FN`, 리전이 `AWS_REGION`과 **일치**해야 함.
+> 코드 갱신(CLI): `aws lambda update-function-code --function-name <함수명> --zip-file fileb://dist-bundle/<text-ai|image-ai>.zip --region us-east-1`
 
 ---
 
@@ -143,13 +159,15 @@ docker run -d --name recipe-planner --restart unless-stopped -p 3000:3000 --env-
 
 ## 5. IAM (Lambda 연결)
 
-- **EC2 인스턴스 역할** → `lambda:InvokeFunction` (텍스트 함수 리소스):
+- **EC2 인스턴스 역할** → `lambda:InvokeFunction` (텍스트·이미지 두 함수):
   ```json
   { "Effect":"Allow","Action":"lambda:InvokeFunction",
-    "Resource":"arn:aws:lambda:us-east-1:<ACCT>:function:recipe-planner-text-ai" }
+    "Resource":["arn:aws:lambda:us-east-1:<ACCT>:function:recipe-planner-text-ai",
+                "arn:aws:lambda:us-east-1:<ACCT>:function:recipe-planner-image-ai"] }
   ```
   `.env`엔 AWS 키 넣지 않음(역할이 자동 주입).
-- **텍스트 Lambda 실행 역할**: 기본 실행 역할(로그)만. Gemini는 외부 HTTPS라 추가 권한 불필요.
+- **텍스트 Lambda 실행 역할**: `bedrock:InvokeModel` 필요(+ 콘솔 모델 액세스). 그 외 기본(로그).
+- **이미지 Lambda 실행 역할**: 기본 실행 역할(로그)만. Gemini는 외부 HTTPS라 추가 권한 불필요.
 
 ### 연결 검증
 ```bash
