@@ -73,6 +73,14 @@ mysql -h <RDS> -u <user> -p -e "USE <DB>; SHOW TABLES;"   # 4개
 
 ## 4. EC2 — 서버 실행
 
+서버를 **상주**시켜야 SSH 터미널을 닫아도 안 죽는다. 두 방식 중 하나 선택.
+- **(A) Docker** — 권장. 재시작 정책 하나로 "터미널 종료 + 크래시 + 재부팅" 모두 해결. 아래 4-B.
+- **(B) pm2** — Node 프로세스 매니저. 아래 4-A.
+
+둘 다 프로세스 상주만 해결한다. EC2 인스턴스 자체가 stop 되면 멈춘다(→ 그건 ASG/LB 영역).
+
+### 4-A. pm2 방식
+
 ```bash
 sudo dnf install -y git
 curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo bash -
@@ -89,6 +97,45 @@ sudo npm i -g pm2
 pm2 start packages/backend/dist/main.js --name recipe-backend
 pm2 save && pm2 startup             # 출력 명령 실행 → 부팅 자동시작
 ```
+
+### 4-B. Docker 방식 (권장)
+
+루트의 `Dockerfile`(멀티스테이지: 워크스페이스 전체 `npm ci` → 백엔드 빌드 → 산출물만 런타임 이미지에)과 `.dockerignore` 사용. `.env`는 이미지에 굽지 않고 실행 시 `--env-file`로 주입.
+
+```bash
+# 1) Docker 설치 + 데몬 상주(부팅 자동시작 ★핵심)
+sudo dnf install -y docker git
+sudo systemctl enable --now docker
+sudo usermod -aG docker ec2-user      # 이후 로그아웃→재접속 (또는 newgrp docker)
+
+# 2) 코드 + .env
+git clone https://github.com/minjaehan/recipe_planner.git   # 또는: cd recipe_planner && git pull
+cd recipe_planner
+nano .env                              # 위 1-A 값 (HOST=0.0.0.0, PORT=3000 포함)
+
+# 3) 빌드 & 실행
+docker build -t recipe-api:latest .
+docker run -d \
+  --name recipe-api \
+  --restart unless-stopped \           # 크래시 재시작 + EC2 재부팅 시 자동 시작
+  -p 3000:3000 \
+  --env-file ~/recipe_planner/.env \
+  recipe-api:latest
+```
+- `--restart unless-stopped`: 재부팅·크래시 자동 복구. `docker stop` 한 경우만 안 켜짐.
+- 컨테이너는 **EC2 IAM 역할 자격증명을 자동 상속** → `lambda:InvokeFunction` 그대로 동작(.env에 AWS 키 불필요).
+- RDS: 브리지 네트워크 아웃바운드는 EC2 ENI로 나가므로 **RDS SG "EC2 SG 허용" 규칙 그대로 유효**.
+- 로그/상태: `docker logs -f recipe-api`, `docker ps`.
+- pm2에서 넘어온 경우 포트 충돌 방지: `pm2 delete recipe-backend && pm2 save`.
+
+**코드 갱신 사이클**:
+```bash
+cd ~/recipe_planner && git pull
+docker build -t recipe-api:latest .
+docker stop recipe-api && docker rm recipe-api
+docker run -d --name recipe-api --restart unless-stopped -p 3000:3000 --env-file .env recipe-api:latest
+```
+
 > EC2 보안그룹 인바운드 `PORT`(3000) 열기.
 > 확인: `curl http://<EC2주소>:3000/api/health` → `{"status":"ok"}`
 
